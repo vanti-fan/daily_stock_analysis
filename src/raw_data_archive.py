@@ -51,7 +51,9 @@ RESEARCH_KEYS = ("code", "success", "sentiment_score", "trend_prediction",
                  "operation_advice", "confidence_level", "model_used", "query_id",
                  "analysis_summary", "trend_analysis", "technical_analysis",
                  "fundamental_analysis", "news_summary", "risk_warning",
-                 "dashboard", "key_points", "search_performed", "news_result_count")
+                 "dashboard", "key_points", "search_performed", "news_result_count",
+                 "short_term_outlook", "medium_term_outlook", "volume_analysis",
+                 "pattern_analysis", "company_highlights", "report_language")
 # Defense in depth for nested upstream payloads; never archive config, raw prompts,
 # portfolio context, request headers, full diagnostics, or environment variables.
 SENSITIVE = re.compile(r"token|api[_-]?key|secret|password|authorization|credential|cookie|"
@@ -219,7 +221,7 @@ def archive_news(root, *, code, query_id, payload):
                    files={"news_events.json":json_bytes(payload)},
                    metadata={"status":payload.get("status"),"dimension":payload.get("dimension")})
 
-def archive_batch(root, *, query_id, rows, as_of, policy, members, health, market, errors):
+def archive_batch(root, *, query_id, rows, as_of, policy, members, health, market, errors, profile):
     """Publish the sealed batch only after its members have been collected."""
     if date.fromisoformat(as_of).isoformat() != as_of:
         raise ValueError("Invalid batch reference date")
@@ -230,6 +232,7 @@ def archive_batch(root, *, query_id, rows, as_of, policy, members, health, marke
     return publish(root, kind="report-batch", identity="watchlist", query_id=query_id, files={
         "batch.json": json_bytes({
             "schema_version": BATCH_VERSION, "batch_id": query_id, "state": "SEALED", "as_of": as_of,
+            "profile": profile,
             "rows": rows, "policy": policy, "members": members, "market": market, "archive_errors": errors,
         }),
         "provider_health.json": json_bytes(health),

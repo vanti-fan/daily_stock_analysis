@@ -4036,7 +4036,7 @@ class StockAnalysisPipeline:
                 if batch is not None:
                     batch.set_rows(rows, {})
                     if report_batch is None:
-                        batch.seal()
+                        batch.finish()
                 if dashboard_enabled:
                     fd.save_status(rows)
                     if send_notification and not merge_notification:
@@ -4202,7 +4202,7 @@ class StockAnalysisPipeline:
         if batch is not None:
             batch.set_rows(fd.batch_status(requested_codes, results, dashboard_failures), dashboard_query_ids)
             if report_batch is None:
-                batch.seal()
+                batch.finish()
         if dashboard_enabled:
             self._financial_dashboard_rows = fd.batch_status(requested_codes, results, dashboard_failures)
             try:

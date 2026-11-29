@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import date
 import json
+import os
 from pathlib import Path
 import re
 
@@ -175,8 +176,11 @@ def _read_members(root, batch_id, refs, subjects, market):
 def load_batch(root, batch_id):
     """Verify the seal and its pinned members before exposing any payload."""
     root = Path(root).absolute()
-    if ".." in root.parts or not _valid_id(batch_id):
+    if not _valid_id(batch_id):
         raise ReplayError("Invalid batch path or identifier")
+    if any(p.is_symlink() for p in (root, *root.parents)):
+        raise ReplayError("Archive root contains a symbolic link")
+    root = Path(os.path.abspath(root))
     try:
         seal, batch, health = _read_seal(root, batch_id)
         subjects, market = _subjects(batch)
@@ -186,3 +190,31 @@ def load_batch(root, batch_id):
         raise
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise ReplayError(str(exc)) from exc
+
+
+def main(argv=None):
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive-root", type=Path, required=True)
+    parser.add_argument("--batch-id", required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        batch = load_batch(args.archive_root, args.batch_id)
+        target = args.output_dir.resolve()
+        if target == batch.root or batch.root in target.parents or args.output_dir.is_symlink() or target.exists():
+            raise ReplayError("Replay output must be new and outside the source archive")
+        from src.unified_dashboard import build_dashboard, save_dashboard
+
+        result = save_dashboard(build_dashboard(batch), target, mode="REPLAY")
+        print(f"Replayed {batch.batch_id}: {len(result.manifest['rendered_png'])} rendered pages")
+        return int(result.manifest["rendered_png"] != result.manifest["expected_png"])
+    except (OSError, ReplayError) as exc:
+        print(f"Replay unavailable: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

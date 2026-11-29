@@ -59,8 +59,12 @@ footer{margin-top:18px;border-top:1px solid #ccd7e2;padding-top:16px;line-height
 """
 
 
+def configured():
+    return os.getenv("DSA_FINANCIAL_DASHBOARD", "").lower() == "true"
+
+
 def enabled(notifier):
-    return (os.getenv("DSA_FINANCIAL_DASHBOARD", "").lower() == "true"
+    return (configured()
             and "telegram" in getattr(notifier, "_markdown_to_image_channels", ())
             and getattr(getattr(notifier, "_config", None), "md2img_engine", "") == "playwright")
 
@@ -150,6 +154,23 @@ def batch_status(codes, results, failures):
 
 STATUS_LABEL = {"SUCCESS":"分析完成","TIMEOUT":"分析超时","FAILED":"分析失败",
                 "ERROR":"执行异常","INCOMPLETE":"未取得有效结果","UNSUPPORTED":"不支持的标的"}
+
+QUALITY_LABEL = {
+    "AVAILABLE": "有效", "VALIDATED": "已核验", "PARTIAL": "部分有效", "CONFLICT": "数据冲突",
+    "STALE": "已过期", "UNVERIFIED": "待核实", "UNAVAILABLE": "不可用", "NOT_PROVIDED": "供应方未提供",
+    "NOT_ARCHIVED": "本批次未归档", "NOT_COMPUTED": "未计算", "NOT_SUPPORTED": "不支持",
+    "NOT_COMPLETED": "未完成", "INVALID": "无效", "NOT_CONFIGURED": "未配置",
+    "SUCCESS": "已完成", "FAILED": "失败", "NO_USABLE_RESULTS": "无符合要求的新闻",
+    "COMMUNITY_ONLY": "仅社区观点", "SEARCH_FAILED": "检索失败", "INVALID_ARCHIVE": "归档校验失败",
+    "NEEDS_OFFICIAL_CONFIRMATION": "需官方确认", "SOURCE_CLASSIFIED": "来源已分级",
+    "OFFICIAL_SOURCE": "官方来源", "OFFICIAL_SOURCE_REFERENCE": "官方来源参考",
+    "UNVERIFIED_REPORT": "报道内容待核实", "COMMUNITY_OPINION": "社区观点",
+    "ok": "有效", "degraded": "部分有效", "failed": "失败", "partial": "部分有效",
+}
+
+
+def quality_label(value):
+    return QUALITY_LABEL.get(value, "待核实" if value else MISSING)
 
 
 def status_text(rows):
@@ -314,11 +335,23 @@ def quality_metric(field, key):
     if not field.get("usable"):
         return MISSING
     v = field["value"]
-    if key in ("change_pct","turnover_rate","amplitude"):
-        return f"{v:+.2f}%" if key=="change_pct" else f"{v:.2f}%"
-    if key in ("volume","amount"):
-        unit=field.get("unit") or ""
-        return f"{v/10000:,.2f} 万{unit}"
+    unit = field.get("unit")
+    currencies = {"CNY": "元", "HKD": "港元", "USD": "美元", "JPY": "日元",
+                  "TWD": "新台币", "KRW": "韩元", "THB": "泰铢"}
+    if unit == "%" or key in ("change_pct", "turnover_rate", "amplitude"):
+        return f"{v:+.2f}%" if key in ("change_pct", "change_60d") else f"{v:.2f}%"
+    if unit == "fraction":
+        return f"{v:.2%}"
+    if unit == "ratio":
+        return f"{v:,.2f} 倍"
+    suffix = currencies.get(unit, "股" if unit == "share" else unit or "")
+    if key in ("volume", "amount", "total_market_cap", "float_market_cap"):
+        scale, prefix = (100_000_000, "亿") if abs(v) >= 100_000_000 else (
+            (10_000, "万") if abs(v) >= 10_000 else (1, "")
+        )
+        return f"{v/scale:,.2f} {prefix}{suffix}".strip()
+    if suffix and unit != "index":
+        return f"{v:,.2f} {suffix}"
     return f"{v:,.2f}"
 
 
@@ -380,7 +413,7 @@ def quality_pages(rows, stamp, *, scenario=None):
     pages=[("quality-overview",page("数据源健康度",stamp,body,label))]
     records=[]
     for x in source_coverage(stocks):
-        records.append([x["source"],{"snapshot":"行情","technical":"技术计算","chips":"筹码"}.get(x["category"],x["category"]),
+        records.append([x["source"],{"snapshot":"行情","technical":"技术计算","chips":"筹码","fundamentals":"基本面"}.get(x["category"],x["category"]),
                         f'{x["usable"]}/{x["expected"]}',f'{x["coverage"]:.0%}' if x["coverage"] is not None else MISSING])
     if not records:
         records=[["UNKNOWN","无有效归档",MISSING,MISSING]]
@@ -389,28 +422,14 @@ def quality_pages(rows, stamp, *, scenario=None):
         body+=section("说明","<p>UNKNOWN 表示来源未记录，不等同于供应商失败。技术计算不是外部接口。</p>")
         pages.append(("quality-sources-"+str(i//8+1).zfill(2),page("数据来源与覆盖率",stamp,body,label)))
     for i in range(0,len(stocks),6):
-        rec=[[x["code"],x.get("quote_status"),x.get("history",{}).get("status"),x.get("ai_status"),x.get("batch_status")] for x in stocks[i:i+6]]
+        rec=[[x["code"],quality_label(x.get("quote_status")),quality_label(x.get("history",{}).get("status")),
+              quality_label(x.get("ai_status")),STATUS_LABEL.get(x.get("batch_status"),"未完成")] for x in stocks[i:i+6]]
         body=section("标的状态",table(["代码","行情","日线","AI归档","任务"],rec))
-        body+=section("状态定义","<p>NOT_COMPLETED：未完成；UNVERIFIED：未核实；STALE：过期；PARTIAL：部分有效。</p>")
         pages.append(("quality-stocks-"+str(i//6+1).zfill(2),page("标的数据质量",stamp,body,label)))
     return pages
 
 
-def stock_pages(notifier, rows, results, report):
-    stamp = _extract_date(report, date.today())
-    by_code = {}
-    quality_mode = any("data_quality" in row for row in rows)
-    quality_by_code = {row["code"]:row.get("data_quality",{}) for row in rows}
-    for result in results:
-        if not getattr(result, "success", False):
-            continue
-        if quality_mode and quality_by_code.get(str(result.code),{}).get("ai_status") != "SUCCESS":
-            continue
-        payload = result.to_dict()
-        if not isinstance(payload, dict):
-            raise ValueError("Expected structured stock result")
-        md = report_for_code(report, result.code, notifier.generate_single_stock_report(result))
-        by_code[str(result.code)] = (_stock_data_from_payload(payload, md, date.today()), md)
+def watchlist_pages(rows, by_code, stamp, *, quality_mode):
     success = sum(x["status"] == "SUCCESS" for x in rows)
     from src.data_quality_manager import dashboard_quote
     pages = []
@@ -452,6 +471,25 @@ def stock_pages(notifier, rows, results, report):
         if success < len(rows):
             body += '<div class="notice">未完成标的不输出评分或交易点位；不得将缺失结果当作中性信号。</div>'
         pages.append(("watchlist-"+str(offset//6+1).zfill(2), page("自选股分析总览",stamp,body,"WATCHLIST")))
+    return pages
+
+
+def stock_pages(notifier, rows, results, report):
+    stamp = _extract_date(report, date.today())
+    by_code = {}
+    quality_mode = any("data_quality" in row for row in rows)
+    quality_by_code = {row["code"]:row.get("data_quality",{}) for row in rows}
+    for result in results:
+        if not getattr(result, "success", False):
+            continue
+        if quality_mode and quality_by_code.get(str(result.code),{}).get("ai_status") != "SUCCESS":
+            continue
+        payload = result.to_dict()
+        if not isinstance(payload, dict):
+            raise ValueError("Expected structured stock result")
+        md = report_for_code(report, result.code, notifier.generate_single_stock_report(result))
+        by_code[str(result.code)] = (_stock_data_from_payload(payload, md, date.today()), md)
+    pages = watchlist_pages(rows, by_code, stamp, quality_mode=quality_mode)
     for row in rows:
         if not quality_mode or row["code"] in by_code:
             continue
@@ -739,10 +777,10 @@ def notify_status_only(notifier, rows):
     ) else bool(notifier.send_to_telegram(status_text(rows)))
 
 
-def structured_market_pages(content,payload):
+def structured_market_pages(content,payload,*,reference_date=None, page_stamp=None):
     """Objective cards consume only the validated structured provider payload."""
     from src.market_data_quality import number
-    stamp=payload.get("date") or str(date.today())
+    stamp=page_stamp or reference_date or payload.get("date") or str(date.today())
     def fmt(v,d=2,suffix=""):
         n=number(v)
         return f"{n:,.{d}f}{suffix}" if n is not None else MISSING
@@ -788,7 +826,7 @@ def structured_market_pages(content,payload):
             body+='<div class="notice">仅对该供应商分类的有效返回结果排名；不同分类体系不合并。</div>'
             pages.append(("market-"+key+"-"+direction,page(label+"板块"+title,stamp,body,"MARKET / SECTORS")))
     # Model narrative remains separate, never reparsed for market figures.
-    p=_market_data_from_payload(payload,content,date.today())
+    p=_market_data_from_payload(payload,content,date.fromisoformat(reference_date) if reference_date else date.today())
     light=payload.get("market_light") or {}
     body=section("市场信号质量",grid([("评分",light.get("score") if light.get("data_quality")=="ok" else MISSING,""),("质量",light.get("data_quality") or MISSING,"")]))
     body+=section("AI研究观点",bullets(p.plan+p.focus+p.avoid,90))
@@ -809,7 +847,7 @@ def chip_page(code, quality, stamp):
         return (f"{v:.2%}" if k in RATIOS else f"{v:.2f}") if v is not None else MISSING
     body=section("成本与集中度（CNY / %）",grid([(labels[k],fmt(k),"") for k in FIELDS]))
     body+=section("来源与质量",table(["项目","记录"],[
-        ["状态",meta.get("status") or "UNAVAILABLE"],["来源",meta.get("source") or MISSING],
+        ["状态",quality_label(meta.get("status"))],["来源",meta.get("source") or MISSING],
         ["交易日",meta.get("trade_date") or MISSING],["数据性质",meta.get("data_kind") or MISSING],
         ["价格口径",meta.get("price_basis") or MISSING]]))
     body+='<div class="notice">筹码为模型估算，不是真实投资者持仓；未独立验证复权口径。不绘制无明细支持的筹码峰。</div>'
@@ -817,7 +855,7 @@ def chip_page(code, quality, stamp):
     key=re.sub(r"[^A-Za-z0-9._-]","_",code)
     return ("stock-"+key+"-chips",page((quality.get("name") or code)+" "+code+" 筹码成本",stamp,body,"STOCK / CHIPS"))
 
-def news_pages(code, quality, stamp):
+def news_pages(code, quality, stamp, *, summary_only=False):
     meta=quality.get("news_quality") or {}
     events=meta.get("events") or []
     status_labels={"AVAILABLE":"已取得新闻（未独立核实）","COMMUNITY_ONLY":"仅社区观点",
@@ -826,11 +864,12 @@ def news_pages(code, quality, stamp):
         "INVALID_ARCHIVE":"归档质量校验失败"}
     key=re.sub(r"[^A-Za-z0-9._-]","_",code)
     result=[]
-    for offset in range(0,max(1,len(events)),3):
+    for offset in range(0,1 if summary_only else max(1,len(events)),3):
         body=section("新闻检索状态",grid([("状态",status_labels.get(meta.get("status"),"未核实"),""),
             ("去重事件",len(events),""),("重大事项待确认",sum(x.get("verification")=="NEEDS_OFFICIAL_CONFIRMATION" for x in events),"")]))
-        for item in events[offset:offset+3]:
-            info=" · ".join(str(item.get(k) or MISSING) for k in ("source_tier","publisher_domain","verification"))
+        for item in ([] if summary_only else events[offset:offset+3]):
+            info=" · ".join([str(item.get("source_tier") or MISSING), str(item.get("publisher_domain") or MISSING),
+                             quality_label(item.get("verification"))])
             body+=section(compact(item.get("title"),100),"<p>"+e(info)+"</p><p>发布："+e(item.get("published_date"))+
                 " · 事件："+e(item.get("event_date"))+"</p><p>"+e(compact(item.get("snippet"),110))+
                 '</p><p style="overflow-wrap:anywhere">'+e(compact(item.get("url"),140))+"</p>")

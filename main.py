@@ -1298,7 +1298,7 @@ def run_full_analysis(
                 report_batch.set_market(market_review_region, query_id, available=bool(market_report))
 
         if report_batch is not None:
-            report_batch.seal()
+            report_batch.finish()
 
         expected_stock_report = (
             not getattr(args, "dry_run", False)
@@ -2085,6 +2085,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.market_review:
             from src.core.market_review import run_market_review
             from src.core.market_review_runtime import build_market_review_runtime
+            from src.raw_data_archive import enabled as archive_enabled
+            from src.report_batch import ReportBatch
+
+            if args.dry_run:
+                logger.info("Skipping market review in data-only mode")
+                return 0
 
             # Issue #373: Trading day check for market-review-only mode.
             # Do NOT use _compute_trading_day_filter here: that helper checks
@@ -2107,7 +2113,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             logger.info("Mode: Market review only")
             notifier, analyzer, search_service = build_market_review_runtime(config)
 
-            market_review_result = _run_market_review_with_shared_lock(
+            market_batch = ReportBatch(datetime.now(timezone.utc)) if archive_enabled() else None
+            run_market = _run_market_review_with_shared_lock
+            market_args = {}
+            if market_batch is not None:
+                def run_market(*review_args, **review_kwargs):
+                    return market_batch.call(_run_market_review_with_shared_lock, *review_args, **review_kwargs)
+
+                market_args["query_id"] = market_batch.batch_id
+            market_review_result = run_market(
                 config,
                 run_market_review,
                 notifier=notifier,
@@ -2116,7 +2130,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                 send_notification=not args.no_notify,
                 override_region=effective_region,
                 trigger_source="cli",
+                **market_args,
             )
+            if market_batch is not None:
+                region = effective_region or getattr(config, "market_review_region", None) or "cn"
+                market_batch.set_market(region, market_batch.batch_id, available=bool(market_review_result))
+                market_batch.finish()
             return 0 if market_review_result else 1
 
         # 模式2: 定时任务模式

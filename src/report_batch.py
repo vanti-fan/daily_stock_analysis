@@ -19,9 +19,10 @@ def current_batch():
 
 
 class ReportBatch:
-    def __init__(self, reference_time, *, batch_id=None, root=None):
+    def __init__(self, reference_time, *, batch_id=None, root=None, profile="LIVE"):
         self.root = Path(root) if root is not None else archive.archive_root()
         self.batch_id = batch_id or uuid4().hex
+        self.profile = profile
         if reference_time.tzinfo is None:
             reference_time = reference_time.replace(tzinfo=timezone.utc)
         self.as_of = reference_time.astimezone(ZoneInfo("Asia/Shanghai")).date()
@@ -30,6 +31,8 @@ class ReportBatch:
         self.market = None
         self.path = None
         self.error = None
+        self.dashboard = None
+        self.defer_telegram = False
         self._lock = Lock()
         self._records = []
         self._targets = {}
@@ -107,14 +110,24 @@ class ReportBatch:
             from src.provider_health_monitor import build_report
 
             members, errors = self._members(records)
-            health = build_report(events=events)
+            health = build_report(events=events, profile=self.profile)
             self.path = self.call(
                 archive.archive_batch, self.root, query_id=self.batch_id, rows=self.rows,
                 as_of=self.as_of.isoformat(), policy=self.policy, members=members,
-                health=health, market=self.market, errors=errors,
+                health=health, market=self.market, errors=errors, profile=self.profile,
             )
             return self.path
         except (OSError, ValueError, TypeError, KeyError) as exc:
             self.error = type(exc).__name__
             logger.warning("Report batch %s could not be sealed: %s", self.batch_id, self.error)
             return None
+
+    def finish(self):
+        """Finalize the archive and prepare the configured local report."""
+        self.seal()
+        try:
+            from src.unified_dashboard import prepare_live
+            self.dashboard = prepare_live(self)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+            logger.warning("Report dashboard %s could not be prepared: %s", self.batch_id, type(exc).__name__)
+        return self.dashboard
