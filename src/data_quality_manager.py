@@ -122,12 +122,12 @@ def matching_bundle(index, root, kind, code, query_id):
     return (root/matches[0]["manifest"]).parent, None
 
 
-def assess_stock(root, index, row, *, as_of=None):
+def assess_stock(root, index, row, *, as_of=None, policy=None, read_json=load_json):
     code,query_id=row["code"],row.get("query_id")
     folder,reason=matching_bundle(index,root,"stock-inputs",code,query_id)
     result_folder,research_reason=matching_bundle(index,root,"stock-research",code,query_id)
-    model=load_json(folder,"financial_data.json") if folder else None
-    manifest=load_json(folder,"manifest.json") if folder else None
+    model=read_json(folder,"financial_data.json") if folder else None
+    manifest=read_json(folder,"manifest.json") if folder else None
     metadata=(manifest or {}).get("metadata",{})
     expected=row.get("expected_trade_date") or metadata.get("expected_trade_date")
     identity=(model or {}).get("identity",{})
@@ -146,8 +146,9 @@ def assess_stock(root, index, row, *, as_of=None):
                        currency=identity.get("currency")) for k in keys}
     from src import chip_data_quality as cq
     chip_meta=None
-    raw_chip=load_json(folder,"chip.json") if folder else None
-    if cq.enabled() or (isinstance(raw_chip,dict) and raw_chip.get("data_kind")):
+    raw_chip=read_json(folder,"chip.json") if folder else None
+    check_chips = cq.enabled() if policy is None else policy["DSA_CHIP_DATA_QUALITY"]
+    if check_chips or (isinstance(raw_chip,dict) and raw_chip.get("data_kind")):
         error=cq.snapshot_error(raw_chip,code,expected)
         chip_meta={"status":"AVAILABLE" if not error else "UNAVAILABLE","reason":error,
                    "source":cq.read(raw_chip,"source"),"data_kind":cq.read(raw_chip,"data_kind"),
@@ -181,8 +182,9 @@ def assess_stock(root, index, row, *, as_of=None):
         historical_status="UNVERIFIED"
     elif day(last_date) and day(expected) and day(last_date)<day(expected):
         historical_status="STALE"
-    from src.intelligent_fallback import strict_history
-    if strict_history(code) and (bars or groups["technical"]):
+    from src.intelligent_fallback import ordinary_a_share, strict_history
+    require_qfq = strict_history(code) if policy is None else policy["DSA_INTELLIGENT_FALLBACK"] and ordinary_a_share(code)
+    if require_qfq and (bars or groups["technical"]):
         evidence=metadata.get("history_evidence") or {}
         qfq_ok=(history.get("adjustment")=="QFQ" and metadata.get("history_adjustment")=="QFQ"
                 and evidence.get("adjustment")=="QFQ" and evidence.get("provider")==history.get("source"))
@@ -194,8 +196,8 @@ def assess_stock(root, index, row, *, as_of=None):
                 item.update(status="UNVERIFIED",reason="technical_history_basis_not_verified",usable=False)
     history_summary={"status":historical_status,"bar_count":len(bars),"latest_trade_date":last_date,
                      "adjustment":history.get("adjustment"),"source":history.get("source")}
-    research=load_json(result_folder,"ai_research.json") if result_folder else None
-    if research and research.get("code") not in (None, code):
+    research=read_json(result_folder,"ai_research.json") if result_folder else None
+    if research and (research.get("code") not in (None, code) or research.get("query_id") not in (None, query_id)):
         research, research_reason = None, "research_identity_mismatch"
     batch_status=row.get("status","INCOMPLETE")
     # A pipeline-level timeout is not an independently observed LLM timeout.
@@ -206,14 +208,16 @@ def assess_stock(root, index, row, *, as_of=None):
     quote_status=("AVAILABLE" if required["usable"]==required["expected"] else
                   "PARTIAL" if required["usable"] else "UNAVAILABLE" if folder else "NOT_ARCHIVED")
     from src.market_data_quality import enabled
-    board_data=load_json(folder,"fundamental.json") if folder and enabled() else None
+    check_boards = enabled() if policy is None else policy["DSA_MARKET_DATA_QUALITY"]
+    board_data=read_json(folder,"fundamental.json") if folder and check_boards else None
     raw_boards=(board_data or {}).get("belong_boards") if isinstance(board_data,dict) else None
     if isinstance(raw_boards,dict): raw_boards=raw_boards.get("data")
     boards=[{k:b.get(k) for k in ("name","code","type","source")} for b in (raw_boards or []) if isinstance(b,dict) and b.get("name")] if isinstance(raw_boards,list) else []
     from src import news_source_quality as nq
     news_meta=None
-    if nq.eligible(code) and (nq.enabled() or any(x["kind"]=="stock-news" and x["identity"]==code and x["query_id"]==query_id for x in index)):
-        news_meta=nq.assess_archive(root,index,code,query_id,asof=as_of)
+    check_news = nq.enabled() if policy is None else policy["DSA_NEWS_SOURCE_QUALITY"]
+    if nq.eligible(code) and (check_news or any(x["kind"]=="stock-news" and x["identity"]==code and x["query_id"]==query_id for x in index)):
+        news_meta=nq.assess_archive(root,index,code,query_id,asof=as_of,read_json=read_json)
     return {**({"news_quality":news_meta} if news_meta is not None else {}),**({"chip_quality":chip_meta} if chip_meta is not None else {}),"boards":boards,"code":code,"name":identity.get("name") or row.get("name") or code,"query_id":query_id,
             "expected_trade_date":expected,"archive_reason":model_reason,"quote_status":quote_status,
             "groups":groups,"coverage":{k:summarize(v.values()) for k,v in groups.items()},
@@ -248,16 +252,16 @@ def unavailable_quality(rows):
              "coverage":{},"history":{}}} for r in rows]
 
 
-def build_report(root, rows, *, scenario="LIVE", as_of=None, index=None):
+def build_report(root, rows, *, scenario="LIVE", as_of=None, index=None, policy=None, read_json=load_json):
     root=Path(root)
     if index is None:
         index=verify(root)
-    stocks=[assess_stock(root,index,row,as_of=as_of) for row in rows]
+    stocks=[assess_stock(root,index,row,as_of=as_of,policy=policy,read_json=read_json) for row in rows]
     market=[]
     for item in index:
         if item["kind"]!="market":
             continue
-        m=load_json((root/item["manifest"]).parent,"manifest.json")["metadata"]
+        m=read_json((root/item["manifest"]).parent,"manifest.json")["metadata"]
         market.append({"region":item["identity"],"reused":m.get("reused"),
                        "structured_available":m.get("structured_available"),
                        "breadth_available":m.get("breadth_available"),

@@ -30,6 +30,10 @@ def eligible(code):
     return ordinary_a_share(code)
 
 def today_cn():
+    from src.report_batch import current_batch
+    batch = current_batch()
+    if batch is not None:
+        return batch.as_of
     return datetime.now(ZoneInfo("Asia/Shanghai")).date()
 
 def safe_url(value):
@@ -197,7 +201,7 @@ def validate_bundle(payload,code,asof):
     if payload["status"] not in ("AVAILABLE","COMMUNITY_ONLY") and events: return "status_event_mismatch"
     return None
 
-def assess_archive(root,index,code,query_id,asof=None):
+def assess_archive(root,index,code,query_id,asof=None,read_json=None):
     """Consume only verified current-query archive bundles, never AI-generated news."""
     from pathlib import Path
     import json
@@ -207,8 +211,9 @@ def assess_archive(root,index,code,query_id,asof=None):
     for row in index:
         if row["kind"]!="stock-news" or row["identity"]!=code or row["query_id"]!=query_id: continue
         try:
-            p=(Path(root)/row["manifest"]).parent/"news_events.json"
-            data=json.loads(p.read_text(encoding="utf8"))
+            folder=(Path(root)/row["manifest"]).parent
+            data=(read_json(folder,"news_events.json") if read_json is not None
+                  else json.loads((folder/"news_events.json").read_text(encoding="utf8")))
             reason=validate_bundle(data,code,asof)
             if reason: raise ValueError(reason)
             out["events"].extend(data["events"])
