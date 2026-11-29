@@ -248,9 +248,10 @@ def unavailable_quality(rows):
              "coverage":{},"history":{}}} for r in rows]
 
 
-def build_report(root, rows, *, scenario="LIVE", as_of=None):
+def build_report(root, rows, *, scenario="LIVE", as_of=None, index=None):
     root=Path(root)
-    index=verify(root)
+    if index is None:
+        index=verify(root)
     stocks=[assess_stock(root,index,row,as_of=as_of) for row in rows]
     market=[]
     for item in index:

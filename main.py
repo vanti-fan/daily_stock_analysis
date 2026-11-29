@@ -980,12 +980,15 @@ def run_full_analysis(
     # failures propagate to the caller instead of being silently swallowed.
     from src.core.market_review import run_market_review
     from src.core.pipeline import StockAnalysisPipeline
+    from src.raw_data_archive import enabled as archive_enabled, record as record_archive
+    from src.report_batch import ReportBatch
 
     global _LAST_ANALYSIS_FAILURE_REASON
     _LAST_ANALYSIS_FAILURE_REASON = None
 
     def _return_with_auto_backtest(result: bool) -> bool:
-        _run_auto_backtest(config)
+        if not getattr(args, "dry_run", False):
+            _run_auto_backtest(config)
         return result
 
     try:
@@ -1075,6 +1078,7 @@ def run_full_analysis(
         should_run_market_review = (
             config.market_review_enabled
             and not args.no_market_review
+            and not getattr(args, "dry_run", False)
             and (market_review_region or '') != ''
         )
         if (
@@ -1093,6 +1097,16 @@ def run_full_analysis(
             and getattr(config, 'daily_market_context_enabled', True)
         )
         analysis_reference_time = datetime.now(timezone.utc)
+        report_batch = (
+            ReportBatch(analysis_reference_time, batch_id=query_id)
+            if archive_enabled() and not getattr(args, "dry_run", False) else None
+        )
+
+        def run_report_stage(fn, *stage_args, **kwargs):
+            if report_batch is not None:
+                return report_batch.call(fn, *stage_args, **kwargs)
+            return fn(*stage_args, **kwargs)
+
         daily_market_context_target_date = None
         if should_use_daily_market_context:
             daily_market_context_target_date = _resolve_daily_market_context_target_date(
@@ -1153,6 +1167,7 @@ def run_full_analysis(
                 merge_notification=merge_notification,
                 current_time=analysis_reference_time,
                 analysis_targets=analysis_targets,
+                **({"report_batch": report_batch} if report_batch is not None else {}),
             )
 
         if should_use_daily_market_context and not market_context_summary:
@@ -1201,11 +1216,8 @@ def run_full_analysis(
                     "Market review context is reusable, "
                     "skipping duplicate market review and reusing context content."
                 )
-                from src.raw_data_archive import record as record_archive
-                record_archive('market', region=market_review_region,
-                               query_id=getattr(pipeline, 'query_id', None),
-                               payload={'region': market_review_region, 'markdown_report': market_report},
-                               reused=True)
+                run_report_stage(record_archive, "market", region=market_review_region, query_id=query_id,
+                                 payload={"region": market_review_region, "markdown_report": market_report}, reused=True)
                 _save_reused_market_review_report(
                     pipeline.notifier,
                     market_report,
@@ -1238,7 +1250,8 @@ def run_full_analysis(
                     )
                     time.sleep(analysis_delay)
 
-                review_result = _run_market_review_with_shared_lock(
+                review_result = run_report_stage(
+                    _run_market_review_with_shared_lock,
                     config,
                     run_market_review,
                     notifier=pipeline.notifier,
@@ -1277,6 +1290,15 @@ def run_full_analysis(
                 market_report = _market_review_report_text(review_result)
             elif can_reuse_market_context:
                 market_report = market_context_full_report or market_context_summary
+                if not can_skip_market_review and market_report:
+                    run_report_stage(record_archive, "market", region=market_review_region, query_id=query_id,
+                                     payload={"region": market_review_region, "markdown_report": market_report}, reused=True)
+
+            if report_batch is not None:
+                report_batch.set_market(market_review_region, query_id, available=bool(market_report))
+
+        if report_batch is not None:
+            report_batch.seal()
 
         expected_stock_report = (
             not getattr(args, "dry_run", False)

@@ -3845,6 +3845,10 @@ class StockAnalysisPipeline:
         from src.intelligent_fallback import strict_history, history_evidence
         history_token = history_evidence.set(None)
         effective_query_id = analysis_query_id or getattr(self, "query_id", None) or uuid.uuid4().hex
+        from src.report_batch import current_batch
+        batch = current_batch()
+        if batch is not None:
+            batch.record_target(effective_query_id, frozen_td)
         effective_trace_id = getattr(self, "trace_id", None) or effective_query_id
         diag_token = None
         if get_current_diagnostic_context() is None:
@@ -3951,6 +3955,7 @@ class StockAnalysisPipeline:
         merge_notification: bool = False,
         current_time: Optional[datetime] = None,
         analysis_targets: Optional[List[AnalysisTarget]] = None,
+        report_batch=None,
     ) -> List[AnalysisResult]:
         """
         运行完整的分析流程
@@ -3984,6 +3989,13 @@ class StockAnalysisPipeline:
             return []
         
         from src import financial_dashboard as fd
+        from src.raw_data_archive import enabled as archive_enabled
+        from src.report_batch import ReportBatch
+
+        resume_reference_time = current_time or datetime.now(timezone.utc)
+        batch = None
+        if not dry_run and archive_enabled():
+            batch = report_batch if report_batch is not None else ReportBatch(resume_reference_time)
         dashboard_enabled = fd.enabled(self.notifier) and not dry_run
         requested_codes = list(stock_codes)
         dashboard_failures = {}
@@ -4020,10 +4032,14 @@ class StockAnalysisPipeline:
             analysis_targets = supported_targets
             if not stock_codes:
                 logger.warning("All targets in batch are unsupported; no tasks to execute")
+                rows = fd.batch_status(requested_codes, [], dashboard_failures)
+                if batch is not None:
+                    batch.set_rows(rows, {})
+                    if report_batch is None:
+                        batch.seal()
                 if dashboard_enabled:
-                    rows = fd.batch_status(requested_codes, [], dashboard_failures)
                     fd.save_status(rows)
-                    if send_notification:
+                    if send_notification and not merge_notification:
                         fd.notify_status_only(self.notifier, rows)
                 return []
 
@@ -4031,9 +4047,6 @@ class StockAnalysisPipeline:
         logger.info(f"Stock list: {', '.join(stock_codes)}")
         logger.info(f"Concurrency: {self.max_workers}, mode: {'fetch-only' if dry_run else 'full analysis'}")
 
-        # 冻结本轮运行的统一参考时间，避免跨市场收盘边界时同批股票使用不同目标交易日。
-        resume_reference_time = current_time or datetime.now(timezone.utc)
-        
         per_stock_timeout = max(
             0,
             int(getattr(self.config, "per_stock_timeout_seconds", 300) or 0),
@@ -4068,15 +4081,26 @@ class StockAnalysisPipeline:
             else ThreadPoolExecutor(max_workers=self.max_workers)
         )
         try:
+            def prefetch_batch():
+                if batch is not None:
+                    batch.call(self._prefetch_batch_data, stock_codes, dry_run)
+                else:
+                    self._prefetch_batch_data(stock_codes, dry_run)
+
+            def process_stock(stock_code, **kwargs):
+                if batch is not None:
+                    return batch.call(self.process_single_stock, stock_code, **kwargs)
+                return self.process_single_stock(stock_code, **kwargs)
+
             if len(stock_codes) >= 5 or not dry_run:
                 if isinstance(executor, _DaemonThreadStockExecutor):
                     prefetch = executor.submit_prefetch(
-                        lambda _: self._prefetch_batch_data(stock_codes, dry_run)
+                        lambda _: prefetch_batch()
                     )
                     if prefetch is not None:
                         prefetch.result()
                 else:
-                    self._prefetch_batch_data(stock_codes, dry_run)
+                    prefetch_batch()
 
             future_to_code = {}
             for idx, code in enumerate(stock_codes):
@@ -4094,11 +4118,7 @@ class StockAnalysisPipeline:
                 }
                 if target is not None:
                     submit_kwargs["analysis_target"] = target
-                future = executor.submit(
-                    self.process_single_stock,
-                    code,
-                    **submit_kwargs,
-                )
+                future = executor.submit(process_stock, code, **submit_kwargs)
                 future_to_code[future] = code
                 dashboard_query_ids[str(code)] = submit_kwargs['analysis_query_id']
 
@@ -4120,7 +4140,7 @@ class StockAnalysisPipeline:
                         result = future.result()
                         if result and result.success:
                             results.append(result)
-                            if single_stock_notify and send_notification and not dry_run:
+                            if single_stock_notify and send_notification and not dry_run and not merge_notification:
                                 self._send_single_stock_notification(
                                     result,
                                     report_type=report_type,
@@ -4179,31 +4199,26 @@ class StockAnalysisPipeline:
         logger.info(f"Succeeded: {success_count}, failed: {fail_count}, elapsed: {elapsed_time:.2f}s")
         
         self._financial_dashboard_rows = None
-        from src.raw_data_archive import enabled as archive_enabled, record as record_archive
-        if not dry_run and archive_enabled():
-            from zoneinfo import ZoneInfo
-            batch_as_of=resume_reference_time.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
-            batch_rows=[dict(row,query_id=dashboard_query_ids.get(row["code"]))
-                        for row in fd.batch_status(requested_codes,results,dashboard_failures)]
-            record_archive("batch",query_id=uuid.uuid4().hex,rows=batch_rows,as_of=batch_as_of)
+        if batch is not None:
+            batch.set_rows(fd.batch_status(requested_codes, results, dashboard_failures), dashboard_query_ids)
+            if report_batch is None:
+                batch.seal()
         if dashboard_enabled:
             self._financial_dashboard_rows = fd.batch_status(requested_codes, results, dashboard_failures)
             try:
-                from src.raw_data_archive import enabled as archive_enabled, archive_root
-                if archive_enabled():
+                if batch is not None:
                     from src.data_quality_manager import build_report, attach_quality, write_report, unavailable_quality
                     try:
-                        quality_rows = [dict(row, query_id=dashboard_query_ids.get(row['code'])) for row in self._financial_dashboard_rows]
-                        quality = build_report(archive_root(), quality_rows, as_of=datetime.fromisoformat(batch_as_of).date())
-                        write_report(archive_root() / 'data-quality.json', quality)
-                        self._financial_dashboard_rows = attach_quality(quality_rows, quality)
+                        quality = build_report(batch.root, batch.rows, as_of=batch.as_of, index=batch.current_members())
+                        write_report(fd.OUTPUT / batch.batch_id / 'data-quality.json', quality)
+                        self._financial_dashboard_rows = attach_quality(batch.rows, quality)
                     except Exception as exc:
                         logger.warning('Data quality assessment failed: %s', type(exc).__name__)
                         self._financial_dashboard_rows = unavailable_quality(self._financial_dashboard_rows)
                 fd.save_status(self._financial_dashboard_rows)
             except OSError:
                 logger.exception("Unable to persist dashboard batch status")
-            if send_notification and (not results or single_stock_notify or merge_notification):
+            if send_notification and not merge_notification and (not results or single_stock_notify):
                 try:
                     fd.notify_status_only(self.notifier, self._financial_dashboard_rows)
                 except Exception:

@@ -28,7 +28,8 @@ BASELINE = "d0ba82052c6930ef8cd5f420987fa97b91095289"
 
 
 def enabled():
-    return bool(os.environ.get("DSA_PROVIDER_HEALTH_JOURNAL"))
+    from src.report_batch import current_batch
+    return current_batch() is not None or bool(os.environ.get("DSA_PROVIDER_HEALTH_JOURNAL"))
 
 
 def identifier(value):
@@ -57,6 +58,10 @@ def classify(error_type=None, exception=None, http_status=None):
 
 
 def _append(row):
+    from src.report_batch import current_batch
+    batch = current_batch()
+    if batch is not None:
+        batch.observe(row)
     path = os.environ.get("DSA_PROVIDER_HEALTH_JOURNAL")
     if not path:
         return
@@ -134,22 +139,31 @@ def percentile(values,p):
     return sorted(values)[max(0,math.ceil(p*len(values))-1)]
 
 
-def build_report(journal, *, quality=None, profile="LIVE"):
+def _read_events(journal):
+    for line in journal.read_text(encoding="utf-8").splitlines():
+        try:
+            yield json.loads(line)
+        except ValueError:
+            yield None
+
+
+def build_report(journal=None, *, quality=None, profile="LIVE", events=None):
     starts={}
     ends={}
     malformed=0
-    journal=Path(journal)
-    if journal.is_file():
-        for line in journal.read_text(encoding="utf-8").splitlines():
-            try:
-                row=json.loads(line)
-                if row.get("event") not in {"START","END"} or not row.get("attempt"):
-                    raise ValueError("invalid event")
-                target=starts if row["event"]=="START" else ends
-                if row["attempt"] in target: raise ValueError("duplicate event")
-                target[row["attempt"]]=row
-            except (ValueError,TypeError,AttributeError):
-                malformed+=1
+    journal = Path(journal) if journal is not None else None
+    journal_present = journal is not None and journal.is_file()
+    observations = events if events is not None else _read_events(journal) if journal_present else ()
+    for row in observations:
+        try:
+            if row.get("event") not in {"START", "END"} or not row.get("attempt"):
+                raise ValueError("invalid event")
+            target = starts if row["event"] == "START" else ends
+            if row["attempt"] in target:
+                raise ValueError("duplicate event")
+            target[row["attempt"]] = row
+        except (ValueError, TypeError, AttributeError):
+            malformed += 1
     groups=defaultdict(list)
     for attempt,row in ends.items():
         item=dict(row)
@@ -176,7 +190,7 @@ def build_report(journal, *, quality=None, profile="LIVE"):
             max_ms=max(durations,default=None)))
     return dict(schema_version="1.0",accepted_baseline=BASELINE,profile=profile,
         observation_scope="manager_and_adapter_calls_not_http_requests",
-        journal_present=journal.is_file(),malformed_events=malformed,
+        journal_present=journal_present,malformed_events=malformed,
         categories=[dict(category=c,status="OBSERVED" if any(r["category"]==c for r in summaries) else "NOT_OBSERVED") for c in CATEGORIES],
         providers=summaries,
         fallback_hints=[{k:r[k] for k in ("data_type","provider","operation","fallback_from","fallback_to") if r.get(k)}

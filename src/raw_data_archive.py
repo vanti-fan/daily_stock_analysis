@@ -13,16 +13,21 @@ import logging
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Mapping
 from uuid import uuid4
 
 from src.financial_data_model import SCHEMA_VERSION, StockIdentity, json_safe
-from src.financial_data_adapters import build_stock_data, research_fields, read, string
+from src.financial_data_adapters import build_stock_data, read, string
 
 logger = logging.getLogger(__name__)
 ARCHIVE_VERSION = "1.0"
+BATCH_VERSION = "2.0"
+BATCH_POLICY = (
+    "DSA_INTELLIGENT_FALLBACK", "DSA_MARKET_DATA_QUALITY",
+    "DSA_CHIP_DATA_QUALITY", "DSA_NEWS_SOURCE_QUALITY",
+)
 HISTORY_KEYS = ("code", "date", "open", "high", "low", "close", "volume",
                 "amount", "pct_chg", "ma5", "ma10", "ma20", "volume_ratio", "data_source")
 QUOTE_KEYS = ("code", "name", "source", "fetched_at", "provider_timestamp", "quote_date",
@@ -113,10 +118,15 @@ def publish(root, *, kind, query_id, identity, files, metadata=None):
                 raise ValueError("Invalid archive file name")
             (stage/name).write_bytes(content)
             entries.append({"path":name,"bytes":len(content),"sha256":hashlib.sha256(content).hexdigest()})
+        from src.report_batch import current_batch
+        batch = current_batch()
+        metadata = dict(metadata or {})
+        if batch is not None:
+            metadata["batch_id"] = batch.batch_id
         manifest = {"archive_version":ARCHIVE_VERSION,"schema_version":SCHEMA_VERSION,
                     "kind":kind,"identity":identity,"query_id":query_id,
                     "archived_at":datetime.now(timezone.utc).isoformat(),
-                    "files":entries,"metadata":metadata or {}}
+                    "files":entries,"metadata":metadata}
         (stage/"manifest.json").write_bytes(json_bytes(manifest))
         stage.rename(target)
     return target
@@ -179,6 +189,9 @@ def archive_inputs(root, *, code, name, market, query_id, rows=None, quote=None,
 
 def archive_research(root, *, code, query_id, result):
     payload=project(result,RESEARCH_KEYS)
+    if payload is not None:
+        payload.setdefault("code", code)
+        payload.setdefault("query_id", query_id)
     return publish(root,kind="stock-research",query_id=query_id,identity=code,
                    files={"ai_research.json":json_bytes(payload)},
                    metadata={"analysis_success":read(result,"success"),
@@ -206,70 +219,97 @@ def archive_news(root, *, code, query_id, payload):
                    files={"news_events.json":json_bytes(payload)},
                    metadata={"status":payload.get("status"),"dimension":payload.get("dimension")})
 
-def archive_batch(root, *, query_id, rows, as_of):
-    """Freeze intended subjects and outcomes even when AI or delivery failed."""
-    from datetime import date
-    if date.fromisoformat(as_of).isoformat()!=as_of:
+def archive_batch(root, *, query_id, rows, as_of, policy, members, health, market, errors):
+    """Publish the sealed batch only after its members have been collected."""
+    if date.fromisoformat(as_of).isoformat() != as_of:
         raise ValueError("Invalid batch reference date")
-    rows=[project(row,("code","name","status","query_id","expected_trade_date")) for row in rows]
-    codes=[r.get("code") for r in rows]
-    if not rows or any(not isinstance(c,str) or not c for c in codes) or len(set(codes))!=len(codes):
+    rows = [project(row, ("code", "name", "status", "query_id", "expected_trade_date")) for row in rows]
+    codes = [r.get("code") for r in rows]
+    if (not rows and not market) or any(not isinstance(c, str) or not c for c in codes) or len(set(codes)) != len(codes):
         raise ValueError("Invalid batch subjects")
-    flags=("DSA_INTELLIGENT_FALLBACK","DSA_MARKET_DATA_QUALITY",
-           "DSA_CHIP_DATA_QUALITY","DSA_NEWS_SOURCE_QUALITY")
-    policy={k:os.environ.get(k,"").lower()=="true" for k in flags}
-    return publish(root,kind="report-batch",identity="watchlist",query_id=query_id,
-                   files={"batch.json":json_bytes({"schema_version":"1.0","as_of":as_of,
-                         "rows":rows,"policy":policy})})
+    return publish(root, kind="report-batch", identity="watchlist", query_id=query_id, files={
+        "batch.json": json_bytes({
+            "schema_version": BATCH_VERSION, "batch_id": query_id, "state": "SEALED", "as_of": as_of,
+            "rows": rows, "policy": policy, "members": members, "market": market, "archive_errors": errors,
+        }),
+        "provider_health.json": json_bytes(health),
+    })
 
 def record(stage, **kwargs):
     """Production hook: fail-open; never perform external requests or log payloads."""
     if not enabled():
         return None
+    from src.report_batch import current_batch
+    batch = current_batch()
     try:
-        fn={"inputs":archive_inputs,"research":archive_research,"market":archive_market,"news":archive_news,"batch":archive_batch}[stage]
-        path=fn(archive_root(),**kwargs)
+        fn={"inputs":archive_inputs,"research":archive_research,"market":archive_market,"news":archive_news}[stage]
+        path=fn(batch.root if batch else archive_root(),**kwargs)
+        if batch:
+            batch.record(stage, kwargs, path)
         logger.info("Raw archive published: %s",path)
         return path
     except Exception as exc:
+        if batch:
+            batch.record(stage, kwargs, None)
         logger.warning("Raw archive failed: stage=%s error_type=%s",stage,type(exc).__name__)
         return None
 
 
-def verify(root):
-    """Verify exact file set and SHA256 of every completed bundle."""
+def read_bundle(root, relative_manifest, *, sha256=None):
+    """Read one bundle by a validated relative path and return its checked bytes."""
     root=Path(root)
-    manifests=sorted(p for p in root.rglob("manifest.json")
-                     if not any(x.startswith(".staging-") for x in p.relative_to(root).parts))
-    index=[]
-    for path in manifests:
-        manifest=json.loads(path.read_text(encoding="utf-8"))
-        parts=path.relative_to(root).parts
-        if (len(parts)!=5 or manifest.get("archive_version")!=ARCHIVE_VERSION
-            or manifest.get("schema_version")!=SCHEMA_VERSION
-            or tuple(parts[:3])!=tuple(safe_segment(manifest.get(k)) for k in ("kind","identity","query_id"))
-            or not re.fullmatch(r"[a-f0-9]{32}",parts[3])
-            or any((root.joinpath(*parts[:i])).is_symlink() for i in range(1,len(parts)+1))):
-            raise ValueError("Archive identity, schema or path mismatch")
+    parts = relative_manifest.split("/")
+    if (len(parts) != 5 or parts[-1] != "manifest.json"
+            or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,100}", x) for x in parts[:3])
+            or not re.fullmatch(r"[a-f0-9]{32}", parts[3])):
+        raise ValueError("Invalid archive manifest path")
+    path = root.joinpath(*parts)
+    if root.is_symlink() or any(root.joinpath(*parts[:i]).is_symlink() for i in range(1, 6)):
+        raise ValueError("Archive paths cannot contain symbolic links")
+    if not path.is_file():
+        raise ValueError("Archive manifest is missing or is not a regular file")
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if sha256 is not None and sha256 != digest:
+        raise ValueError("Archive manifest digest mismatch")
+    manifest = json.loads(raw)
+    identity_keys = ("kind", "identity", "query_id")
+    if (not isinstance(manifest, dict) or manifest.get("archive_version") != ARCHIVE_VERSION
+            or manifest.get("schema_version") != SCHEMA_VERSION
+            or not all(isinstance(manifest.get(k), str) and manifest[k] for k in identity_keys)
+            or tuple(parts[:3]) != tuple(safe_segment(manifest[k]) for k in identity_keys)
+            or not isinstance(manifest.get("metadata"), dict)):
+        raise ValueError("Archive identity or schema mismatch")
+    entries = manifest.get("files")
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("path"), str) for e in entries):
+        raise ValueError("Invalid archive file entries")
+    expected = {entry["path"] for entry in entries}
+    actual = {p.name for p in path.parent.iterdir() if p.name != "manifest.json"}
+    if actual != expected or len(expected) != len(entries):
+        raise ValueError("Archive file set mismatch")
+    files = {}
+    for entry in entries:
+        name = entry["path"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.(json|csv)", name):
+            raise ValueError("Invalid manifest path")
+        item = path.parent / name
+        if item.is_symlink() or not item.is_file():
+            raise ValueError("Archive entry must be a regular file")
+        data = item.read_bytes()
+        if (type(entry.get("bytes")) is not int or len(data) != entry["bytes"]
+                or hashlib.sha256(data).hexdigest() != entry.get("sha256")):
+            raise ValueError("Archive digest mismatch: " + name)
+        files[name] = data
+    index = {"manifest": relative_manifest, "sha256": digest, **{k: manifest[k] for k in identity_keys}}
+    return index, manifest["metadata"], files
 
-        expected={x["path"] for x in manifest["files"]}
-        actual={p.name for p in path.parent.iterdir() if p.name!="manifest.json"}
-        if actual!=expected or len(expected)!=len(manifest["files"]):
-            raise ValueError("Archive file set mismatch")
-        for entry in manifest["files"]:
-            name=entry["path"]
-            if not re.fullmatch(r"[A-Za-z0-9_-]+\.(json|csv)",name):
-                raise ValueError("Invalid manifest path")
-            if (path.parent/name).is_symlink() or not (path.parent/name).is_file():
-                raise ValueError("Archive entry must be a regular file")
-            data=(path.parent/name).read_bytes()
-            if len(data)!=entry["bytes"] or hashlib.sha256(data).hexdigest()!=entry["sha256"]:
-                raise ValueError("Archive digest mismatch: "+name)
-        index.append({"manifest":path.relative_to(root).as_posix(),
-                      "sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
-                      "kind":manifest["kind"],"identity":manifest["identity"],
-                      "query_id":manifest["query_id"]})
-    return index
+
+def verify(root):
+    """Verify exact file set and SHA-256 of every completed bundle."""
+    root = Path(root)
+    manifests = sorted(p.relative_to(root).as_posix() for p in root.rglob("manifest.json")
+                       if not any(x.startswith(".staging-") for x in p.relative_to(root).parts))
+    return [read_bundle(root, path)[0] for path in manifests]
 
 
 def write_index(root):
