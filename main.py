@@ -1113,6 +1113,7 @@ def run_full_analysis(
                 market_review_region,
                 analysis_reference_time,
             )
+        market_query_id = query_id
         market_report = ""
         market_context_summary = ""
         market_context_full_report = ""
@@ -1190,6 +1191,18 @@ def run_full_analysis(
         analysis_delay = getattr(config, 'analysis_delay', 0)
 
         # 2. 运行大盘复盘（如果启用且不是仅个股模式）
+        def archive_reused_market(report):
+            # A current-run daily context may already have archived the full
+            # structured review under its child query. Do not replace it with
+            # a Markdown-only member or rerun providers to reconstruct it.
+            normalized = str(market_review_region).strip().lower()
+            child_id = f"market_context_{query_id}_{normalized}"
+            if report_batch is not None and report_batch.has_market_member(normalized, child_id):
+                return child_id
+            run_report_stage(record_archive, "market", region=market_review_region, query_id=query_id,
+                             payload={"region": market_review_region, "markdown_report": report}, reused=True)
+            return query_id
+
         if should_run_market_review:
             schedule_mode = bool(
                 getattr(args, 'schedule', False)
@@ -1216,8 +1229,7 @@ def run_full_analysis(
                     "Market review context is reusable, "
                     "skipping duplicate market review and reusing context content."
                 )
-                run_report_stage(record_archive, "market", region=market_review_region, query_id=query_id,
-                                 payload={"region": market_review_region, "markdown_report": market_report}, reused=True)
+                market_query_id = archive_reused_market(market_report)
                 _save_reused_market_review_report(
                     pipeline.notifier,
                     market_report,
@@ -1291,11 +1303,10 @@ def run_full_analysis(
             elif can_reuse_market_context:
                 market_report = market_context_full_report or market_context_summary
                 if not can_skip_market_review and market_report:
-                    run_report_stage(record_archive, "market", region=market_review_region, query_id=query_id,
-                                     payload={"region": market_review_region, "markdown_report": market_report}, reused=True)
+                    market_query_id = archive_reused_market(market_report)
 
             if report_batch is not None:
-                report_batch.set_market(market_review_region, query_id, available=bool(market_report))
+                report_batch.set_market(market_review_region, market_query_id, available=bool(market_report))
 
         if report_batch is not None:
             report_batch.finish()
@@ -1343,7 +1354,11 @@ def run_full_analysis(
             if parts:
                 combined_content = "\n\n---\n\n".join(parts)
                 if pipeline.notifier.is_available():
-                    if pipeline.notifier.send(combined_content, email_send_to_all=True, route_type="report"):
+                    combined_dashboard = getattr(report_batch, "dashboard", None)
+                    notify_kwargs = {"telegram_dashboard": combined_dashboard} if combined_dashboard is not None else {}
+                    if pipeline.notifier.send(
+                        combined_content, email_send_to_all=True, route_type="report", **notify_kwargs
+                    ):
                         logger.info("Sent merged notification (stocks + market review)")
                     else:
                         logger.warning("Failed to send merged notification")

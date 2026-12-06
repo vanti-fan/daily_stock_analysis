@@ -210,7 +210,10 @@ def main(argv=None):
 
         result = save_dashboard(build_dashboard(batch), target, mode="REPLAY")
         print(f"Replayed {batch.batch_id}: {len(result.manifest['rendered_png'])} rendered pages")
-        return int(result.manifest["rendered_png"] != result.manifest["expected_png"])
+        technical_failure = any(
+            item["stage"] in {"render", "report_module"} for item in result.manifest["limitations"]
+        )
+        return int(technical_failure or result.manifest["rendered_png"] != result.manifest["expected_png"])
     except (OSError, ReplayError) as exc:
         print(f"Replay unavailable: {exc}", file=sys.stderr)
         return 1

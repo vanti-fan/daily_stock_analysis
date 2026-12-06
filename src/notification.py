@@ -2728,6 +2728,7 @@ class NotificationService(
         dedup_key: Optional[str] = None,
         cooldown_key: Optional[str] = None,
         structured_payload: Optional[Dict[str, Any]] = None,
+        telegram_dashboard: Optional[Any] = None,
     ) -> NotificationDispatchResult:
         """
         Send a notification and return per-channel diagnostics.
@@ -2848,7 +2849,11 @@ class NotificationService(
         financial_market = (fd.enabled(self) and route_type == 'report'
                             and NotificationChannel.TELEGRAM in target_channels
                             and fd.is_market_report(content, structured_payload))
-        if financial_market:
+        unified_telegram = (
+            telegram_dashboard is not None and route_type == 'report'
+            and NotificationChannel.TELEGRAM in target_channels and fd.enabled(self)
+        )
+        if financial_market or unified_telegram:
             channels_needing_image.discard(NotificationChannel.TELEGRAM)
         if channels_needing_image:
             from src.md2img import markdown_to_image
@@ -2887,7 +2892,14 @@ class NotificationService(
             channel_name = ChannelDetector.get_channel_name(channel)
             started_at = time.monotonic()
             try:
-                if financial_market and channel == NotificationChannel.TELEGRAM:
+                if unified_telegram and channel == NotificationChannel.TELEGRAM:
+                    from src.dashboard_delivery import deliver_telegram
+                    result = deliver_telegram(
+                        telegram_dashboard.directory, telegram_dashboard.manifest,
+                        send_document=lambda name, data: fd.send_file(self, name, data),
+                        send_fallback=self.send_to_telegram, fallback_text=content,
+                    )
+                elif financial_market and channel == NotificationChannel.TELEGRAM:
                     result = fd.send_market(self, content, structured_payload)
                 else:
                     result = self._send_to_static_channel(
@@ -2959,6 +2971,7 @@ class NotificationService(
         dedup_key: Optional[str] = None,
         cooldown_key: Optional[str] = None,
         structured_payload: Optional[Dict[str, Any]] = None,
+        telegram_dashboard: Optional[Any] = None,
     ) -> bool:
         """
         统一发送接口 - 向所有已配置的渠道发送。
@@ -2975,6 +2988,7 @@ class NotificationService(
             dedup_key=dedup_key,
             cooldown_key=cooldown_key,
             structured_payload=structured_payload,
+            **({"telegram_dashboard": telegram_dashboard} if telegram_dashboard is not None else {}),
         )
         return bool(result.success)
 

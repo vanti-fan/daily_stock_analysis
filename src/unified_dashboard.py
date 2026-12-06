@@ -205,6 +205,16 @@ def _stock_research(stock, result, as_of, stamp):
     return pages, markdown
 
 
+def _isolated_module(module, code, failures, builder, *args):
+    """Keep unrelated output when a module cannot interpret its archived input."""
+    try:
+        return builder(*args)
+    except (KeyError, TypeError, AttributeError, ValueError, ReplayError) as exc:
+        failures.append({"stage": "report_module", "module": module, "code": code, "reason": type(exc).__name__})
+        details = f"{code or '市场'} · {module} 模块未能读取有效归档，其他模块继续展示。"
+        return [], [details]
+
+
 def build_dashboard(batch):
     """Create identical report content for a live batch and its offline replay."""
     quality = batch.quality()
@@ -213,7 +223,8 @@ def build_dashboard(batch):
     stamp = batch.as_of.isoformat()
     if batch.manifest.get("profile") == "OFFLINE_FIXTURE":
         stamp += " · 固定样本 · 非实时行情"
-    pages, content = _market(batch, stamp)
+    module_failures = []
+    pages, content = _isolated_module("market", None, module_failures, _market, batch, stamp)
     title = "# 统一金融仪表板"
     info = f"参考日期 {stamp} · 批次 {batch.batch_id}"
     markdown = [title, info, *content]
@@ -221,8 +232,15 @@ def build_dashboard(batch):
     for row in rows:
         stock = row["data_quality"]
         if stock["ai_status"] == "SUCCESS":
-            folder = _member(batch, "stock-research", row.get("query_id"))
-            research[row["code"]] = batch.read_json(folder, "ai_research.json")
+            try:
+                folder = _member(batch, "stock-research", row.get("query_id"))
+                payload = batch.read_json(folder, "ai_research.json") if folder is not None else None
+                if not isinstance(payload, dict) or not payload:
+                    raise ValueError("Missing archived research payload")
+                research[row["code"]] = payload
+            except (KeyError, TypeError, AttributeError, ValueError, ReplayError) as exc:
+                module_failures.append({"stage": "report_module", "module": "research",
+                                        "code": row["code"], "reason": type(exc).__name__})
     by_code = {k: (SimpleNamespace(action=v.get("operation_advice")), "") for k, v in research.items()}
     pages.extend(fd.watchlist_pages(rows, by_code, stamp, quality_mode=True))
     if rows:
@@ -233,11 +251,12 @@ def build_dashboard(batch):
         )])
     for row in rows:
         stock = row["data_quality"]
-        for group_pages, group_markdown in (
-            _stock_objective(stock, stamp),
-            _stock_evidence(stock, stamp),
-            _stock_research(stock, research.get(row["code"]), batch.as_of, stamp),
+        for module, builder, args in (
+            ("objective", _stock_objective, (stock, stamp)),
+            ("evidence", _stock_evidence, (stock, stamp)),
+            ("research", _stock_research, (stock, research.get(row["code"]), batch.as_of, stamp)),
         ):
+            group_pages, group_markdown = _isolated_module(module, row["code"], module_failures, builder, *args)
             pages.extend(group_pages)
             markdown.extend(group_markdown)
     pages.extend(fd.quality_pages(rows, stamp))
@@ -255,7 +274,7 @@ def build_dashboard(batch):
         )])
     markdown.extend(["基于 ZhuLinsen/daily_stock_analysis。", ""])
     return Dashboard(batch.batch_id, pages, "\n\n".join(markdown), quality, health,
-                     [batch.seal, *batch.index], errors, True)
+                     [batch.seal, *batch.index], [*errors, *module_failures], True)
 
 
 def save_dashboard(dashboard, output, *, mode):
@@ -267,7 +286,7 @@ def save_dashboard(dashboard, output, *, mode):
     rendered = []
     failures = []
     try:
-        rendered = [p.name for p in fd.render_pages(dashboard.pages, directory)]
+        rendered = [p.name for p in fd.render_pages(dashboard.pages, directory, failures=failures)]
     except (OSError, SubprocessError, RuntimeError, ValueError) as exc:
         failures = [{"stage": "render", "reason": type(exc).__name__}]
     manifest = {

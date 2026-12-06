@@ -73,6 +73,22 @@ class ReportBatch:
     def set_market(self, region, query_id, *, available):
         self.market = {"region": region, "query_id": query_id, "available": bool(available)}
 
+    def has_market_member(self, region, query_id):
+        """Check whether this run already recorded verified structured market data."""
+        with self._lock:
+            paths = [path for stage, query, path in self._records
+                     if stage == "market" and query == query_id and path is not None]
+        for path in paths:
+            try:
+                manifest = (path / "manifest.json").relative_to(self.root).as_posix()
+                ref, meta, _ = archive.read_bundle(self.root, manifest)
+                if (ref["identity"] == region and meta.get("batch_id") == self.batch_id
+                        and meta.get("structured_available")):
+                    return True
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+        return False
+
     def _members(self, records):
         query_ids = {r["query_id"] for r in self.rows if r.get("query_id")}
         market_query = (self.market or {}).get("query_id")

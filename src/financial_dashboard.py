@@ -7,6 +7,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import math
 import os
 import re
 import struct
@@ -165,6 +166,9 @@ QUALITY_LABEL = {
     "NEEDS_OFFICIAL_CONFIRMATION": "需官方确认", "SOURCE_CLASSIFIED": "来源已分级",
     "OFFICIAL_SOURCE": "官方来源", "OFFICIAL_SOURCE_REFERENCE": "官方来源参考",
     "UNVERIFIED_REPORT": "报道内容待核实", "COMMUNITY_OPINION": "社区观点",
+    "RATE_LIMITED": "供应方限流", "TIMEOUT": "请求超时", "ACCESS_DENIED": "无访问权限",
+    "PAYMENT_REQUIRED": "供应方余额不足", "UPSTREAM_ERROR": "上游服务异常",
+    "UNKNOWN": "原因待核实", "EMPTY": "未返回条目", "NETWORK_ERROR": "网络异常",
     "ok": "有效", "degraded": "部分有效", "failed": "失败", "partial": "部分有效",
 }
 
@@ -334,7 +338,9 @@ def invalid_long_plan(poster):
 def quality_metric(field, key):
     if not field.get("usable"):
         return MISSING
-    v = field["value"]
+    v = field.get("value")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return MISSING
     unit = field.get("unit")
     currencies = {"CNY": "元", "HKD": "港元", "USD": "美元", "JPY": "日元",
                   "TWD": "新台币", "KRW": "韩元", "THB": "泰铢"}
@@ -647,52 +653,87 @@ const {chromium}=require(path.join(process.argv[1],'playwright'));
 const manifest=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 (async()=>{
  const browser=await chromium.launch({headless:true});
+ const failed=[];
  try {
   const page=await browser.newPage({viewport:{width:1080,height:900},deviceScaleFactor:2});
   await page.route('**/*',route=>route.abort());
   for(const item of manifest){
-   await page.setContent(fs.readFileSync(item.html,'utf8'));
-   await page.evaluate(()=>document.fonts.ready);
-   const size=await page.evaluate(()=>({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight}));
-   if(size.w>1080||size.h>1800)throw new Error('Dashboard page exceeds layout bounds: '+item.name+' '+JSON.stringify(size));
-   await page.screenshot({path:item.png,fullPage:true,scale:'device',animations:'disabled'});
+   let reason='page_render_failed';
+   try {
+    await page.setContent(item.html ? fs.readFileSync(item.html,'utf8') : '',{timeout:12000});
+    await page.evaluate(()=>document.fonts.ready);
+    const size=await page.evaluate(()=>({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight}));
+    if(size.w>1080||size.h>1800){
+      reason='layout_bounds';
+      throw new Error(reason);
+    }
+    await page.screenshot({path:item.png,fullPage:true,scale:'device',animations:'disabled',timeout:12000});
+   } catch(e) {
+    failed.push({stage:'render',page:item.name,reason});
+    if(fs.existsSync(item.png))fs.unlinkSync(item.png);
+   }
   }
  }finally{await browser.close();}
+ fs.writeFileSync(process.argv[3],JSON.stringify(failed));
 })().catch(e=>{console.error(String(e));process.exit(1);});
 """
 
 
-def render_pages(pages, output=OUTPUT):
-    output=Path(output)
-    output.mkdir(parents=True,exist_ok=True)
+def render_pages(pages, output=OUTPUT, *, failures=None):
+    """Render valid pages in order; record isolated failures when requested."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
     if not pages:
         raise ValueError("No dashboard pages")
-    root=subprocess.check_output(["npm","root","-g"],text=True,timeout=15).strip()
-    paths=[]
+    seen = set()
+    for name, _ in pages:
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in seen:
+            raise ValueError("Invalid or duplicate dashboard filename")
+        seen.add(name)
+    root = subprocess.check_output(["npm", "root", "-g"], text=True, timeout=15).strip()
+    local_failures = []
+    paths = []
     with tempfile.TemporaryDirectory() as directory:
-        manifest=[]
+        manifest = []
         for name, doc in pages:
-            if not re.fullmatch(r"[A-Za-z0-9._-]+",name):
-                raise ValueError("Invalid dashboard filename")
-            source=Path(directory)/(name+".html")
-            source.write_text(doc,encoding="utf-8")
-            png=(output/(name+".png")).resolve()
+            source = Path(directory) / (name + ".html")
+            source.write_text(doc, encoding="utf-8")
+            png = (output / (name + ".png")).resolve()
             png.unlink(missing_ok=True)
-            paths.append(png)
-            manifest.append({"name":name,"html":str(source),"png":str(png)})
-        manifest_path=Path(directory)/"manifest.json"
-        manifest_path.write_text(json.dumps(manifest),encoding="utf-8")
-        subprocess.run(["node","-e",NODE_RENDER,root,str(manifest_path)],check=True,timeout=150)
-    for path in paths:
-        with path.open("rb") as f:
-            prefix=f.read(24)
-        if prefix[:8]!=b"\x89PNG\r\n\x1a\n" or prefix[12:16]!=b"IHDR":
-            raise ValueError("Invalid PNG")
-        w,h=struct.unpack(">II",prefix[16:24])
-        if w!=WIDTH*2 or not 0<h<=MAX_HEIGHT*2 or path.stat().st_size>10_000_000:
-            raise ValueError("Dashboard PNG outside bounds")
-        logger.info("HD dashboard generated: %s (%dx%d)",path.name,w,h)
-    return paths
+            paths.append((name, png))
+            manifest.append({"name": name, "html": str(source), "png": str(png)})
+        manifest_path = Path(directory) / "manifest.json"
+        result_path = Path(directory) / "result.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        subprocess.run(
+            ["node", "-e", NODE_RENDER, root, str(manifest_path), str(result_path)],
+            check=True, timeout=150,
+        )
+        local_failures.extend(json.loads(result_path.read_text(encoding="utf-8")))
+    rejected = {failure["page"] for failure in local_failures}
+    valid = []
+    for name, png in paths:
+        if name in rejected:
+            continue
+        try:
+            with png.open("rb") as handle:
+                prefix = handle.read(24)
+            if prefix[:8] != b"\x89PNG\r\n\x1a\n" or prefix[12:16] != b"IHDR":
+                raise ValueError("Invalid PNG")
+            width, height = struct.unpack(">II", prefix[16:24])
+            if width != WIDTH * 2 or not 0 < height <= MAX_HEIGHT * 2 or png.stat().st_size > 10_000_000:
+                raise ValueError("Dashboard PNG outside bounds")
+        except (OSError, ValueError, struct.error):
+            png.unlink(missing_ok=True)
+            local_failures.append({"stage": "render", "page": name, "reason": "invalid_png"})
+            continue
+        logger.info("HD dashboard generated: %s (%dx%d)", png.name, width, height)
+        valid.append(png)
+    if failures is not None:
+        failures.extend(local_failures)
+    elif local_failures:
+        raise ValueError("One or more dashboard pages could not be rendered")
+    return valid
 
 
 def send_file(notifier, filename, data, *, photo=False, caption=""):

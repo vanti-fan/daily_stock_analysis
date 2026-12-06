@@ -489,3 +489,11 @@ A: Each run takes about 2-5 minutes, 22 workdays per month = 44-110 minutes, wel
 ---
 
 **Wishing you a smooth deployment!**
+
+### Phase 3 offline unified dashboard: partial results
+
+The archive dashboard and replay validate Chromium output per page. A page outside the 1080 × 1800 CSS-pixel bounds or without a valid PNG is skipped; other successful pages and the full Markdown report are retained. `dashboard.json` records expected pages, valid pages and per-page limitations. A technical failure makes replay return nonzero. Use verified read-only archives or fixtures without sending Telegram messages or calling providers.
+
+For combined delivery, the archived dashboard follows the configured Telegram report route without changing other channels. The per-batch `telegram-delivery.json` distinguishes generated pages, Telegram API acknowledgement, missing pages and Markdown/text fallback. It does not retry unconfirmed attempts or claim device receipt. Keep existing archives and delivery ledgers during rollback.
+
+Local fixture comparison: `PYTHONPATH=. python scripts/phase3_offline_acceptance.py --output /tmp/dsa-phase3-review` (output directory must not exist). It uses fixture archives and simulated delivery, with Python and Playwright/Chromium dependencies installed. The existing `telegram-test.yml` sends real Telegram messages and is not an offline substitute.

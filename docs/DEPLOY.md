@@ -541,3 +541,12 @@ A: 每次运行约 2-5 分钟，一个月 22 个工作日 = 44-110 分钟，远�
 ---
 
 **祝部署顺利！🎉**
+
+### Phase 3 离线统一仪表板：部分结果
+
+重放与归档仪表板逐页校验 Chromium 输出。如果单页超出 1080 × 1800 CSS 像素布局边界或无法生成有效 PNG，只跳过该页，其余成功页和完整 Markdown 保留。`dashboard.json` 记录预期页、有效页及逐页限制；有技术失败时，重放返回非零，不把部分输出误报为全部完成。使用只读归档及固定样本，不发送 Telegram 或请求供应商数据。
+
+
+Phase 3 已配置合并推送时，归档仪表板走原有 Telegram 报告路由，其他渠道仍走原路径。每批 `telegram-delivery.json` 记录生成页、Telegram API 确认、缺页与完整 Markdown／文本兜底；不自动重发任何不确定请求。手机接收并未验证。导出档案保留投递记录；恢复旧版本时停用新版候选或回到旧部署，不删除归档及投递记录。
+
+本地固定样本对账：`PYTHONPATH=. python scripts/phase3_offline_acceptance.py --output /tmp/dsa-phase3-review`，输出目录必须不存在。需要当前 Python 与 Playwright/Chromium 依赖。脚本仅使用固定样本及模拟发送。不要用当前 `telegram-test.yml` 代替离线验收：它包含真实 Telegram 发送。

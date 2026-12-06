@@ -4207,10 +4207,11 @@ class StockAnalysisPipeline:
             self._financial_dashboard_rows = fd.batch_status(requested_codes, results, dashboard_failures)
             try:
                 if batch is not None:
-                    from src.data_quality_manager import build_report, attach_quality, write_report, unavailable_quality
+                    from src.data_quality_manager import build_report, attach_quality, unavailable_quality
                     try:
                         quality = build_report(batch.root, batch.rows, as_of=batch.as_of, index=batch.current_members())
-                        write_report(fd.OUTPUT / batch.batch_id / 'data-quality.json', quality)
+                        # The final dashboard owns its batch directory. Creating it here
+                        # prevents the exclusive final save, including on merged runs.
                         self._financial_dashboard_rows = attach_quality(batch.rows, quality)
                     except Exception as exc:
                         logger.warning('Data quality assessment failed: %s', type(exc).__name__)

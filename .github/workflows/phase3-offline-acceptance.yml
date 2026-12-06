@@ -1,0 +1,93 @@
+name: DSA Phase 3 Offline Final Acceptance
+
+# A new feature-only workflow cannot register workflow_dispatch without changing
+# the default branch. The single, owner-approved push of the reviewed candidate
+# is therefore the only trigger under the current scope.
+on:
+  push:
+    branches:
+      - feature/telegram-dashboard-v1
+    paths:
+      - '.github/workflows/phase3-offline-acceptance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dsa-phase3-offline-acceptance-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  offline-acceptance:
+    if: >-
+      github.repository == 'vanti-fan/daily_stock_analysis' &&
+      github.ref == 'refs/heads/feature/telegram-dashboard-v1' &&
+      github.event.before == '0c4c43e628991d716944ac17134330ad8fcf2217' &&
+      github.run_attempt == 1 &&
+      contains(github.event.head_commit.message, '[dsa-phase3-offline-acceptance]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout the reviewed candidate
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Confirm reviewed commit and parent
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA 0c4c43e628991d716944ac17134330ad8fcf2217"
+          test -z "$(git status --porcelain)"
+          git rev-parse 'HEAD^{tree}'
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install project and renderer dependencies before offline tests
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/dsa-venv"
+          "$RUNNER_TEMP/dsa-venv/bin/python" -m pip install --disable-pip-version-check -r requirements.txt pytest==9.2.0 pillow
+          export NPM_CONFIG_PREFIX="$RUNNER_TEMP/dsa-tools"
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/dsa-browsers"
+          npm install --global --ignore-scripts playwright@1.65.1
+          "$NPM_CONFIG_PREFIX/bin/playwright" install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk fontconfig
+
+      - name: Run consolidated acceptance in a network namespace
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/dsa-offline-home"
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- env -i \
+            "HOME=$RUNNER_TEMP/dsa-offline-home" \
+            "PATH=$RUNNER_TEMP/dsa-tools/bin:$PATH" \
+            "NPM_CONFIG_PREFIX=$RUNNER_TEMP/dsa-tools" \
+            "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/dsa-browsers" \
+            "DSA_ACCEPTANCE_PYTHON=$RUNNER_TEMP/dsa-venv/bin/python" \
+            LANG=C.UTF-8 TZ=UTC \
+            bash scripts/phase3_final_acceptance.sh "$RUNNER_TEMP/dsa-phase3-evidence"
+
+      - name: Upload acceptance ZIP or available failure evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dsa-phase3-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/dsa-phase3-evidence/*.zip
+            ${{ runner.temp }}/dsa-phase3-evidence/*.log
+            ${{ runner.temp }}/dsa-phase3-evidence/*.txt
+            ${{ runner.temp }}/dsa-phase3-evidence/*.xml
+            ${{ runner.temp }}/dsa-phase3-evidence/*.sha256
+          if-no-files-found: warn
+          retention-days: 14
