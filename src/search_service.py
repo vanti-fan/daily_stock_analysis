@@ -45,6 +45,7 @@ from src.data.stock_mapping import (
     canonicalize_foreign_stock_code,
     foreign_stock_english_aliases,
 )
+from src.sensitive_data import request_failure_summary
 from src.services.run_diagnostics import record_provider_run, record_provider_run_started
 
 logger = logging.getLogger(__name__)
@@ -351,7 +352,7 @@ class BaseSearchProvider(ABC):
         with self._state_lock:
             self._key_errors[key] = self._key_errors.get(key, 0) + 1
             error_count = self._key_errors[key]
-        logger.warning(f"[{self._name}] API key {key[:8]}... error count: {error_count}")
+        logger.warning("[%s] API credential failure count: %d", self._name, error_count)
     
     @abstractmethod
     def _do_search(self, query: str, api_key: str, max_results: int, days: int = 7) -> SearchResponse:
@@ -398,13 +399,13 @@ class BaseSearchProvider(ABC):
         except Exception as e:
             self._record_error(api_key)
             elapsed = time.time() - start_time
-            logger.error(f"[{self._name}] Search '{query}' failed: {e}")
+            logger.error("[%s] Search failed (%s)", self._name, type(e).__name__)
             return SearchResponse(
                 query=query,
                 results=[],
                 provider=self._name,
                 success=False,
-                error_message=str(e),
+                error_message=request_failure_summary(e),
                 search_time=elapsed
             )
 
@@ -477,9 +478,8 @@ class TavilySearchProvider(BaseSearchProvider):
                 **search_kwargs,
             )
             
-            # 记录原始响应到日志
+            # 只记录结果数量，不记录供应商响应正文
             logger.info(f"[Tavily] Search completed, query='{query}', {len(response.get('results', []))} results")
-            logger.debug(f"[Tavily] Raw response: {response}")
             
             # 解析结果
             results = []
@@ -500,9 +500,10 @@ class TavilySearchProvider(BaseSearchProvider):
             )
             
         except Exception as e:
-            error_msg = str(e)
-            # 检查是否是配额问题
-            if 'rate limit' in error_msg.lower() or 'quota' in error_msg.lower():
+            # Classify quota failure internally; never pass the SDK's raw message downstream.
+            detail = str(e).lower()
+            error_msg = request_failure_summary(e)
+            if 'rate limit' in detail or 'quota' in detail:
                 error_msg = f"API 配额已用尽: {error_msg}"
             
             return SearchResponse(
@@ -554,13 +555,13 @@ class TavilySearchProvider(BaseSearchProvider):
         except Exception as e:
             self._record_error(api_key)
             elapsed = time.time() - start_time
-            logger.error(f"[{self._name}] Search '{query}' failed: {e}")
+            logger.error("[%s] Search failed (%s)", self._name, type(e).__name__)
             return SearchResponse(
                 query=query,
                 results=[],
                 provider=self._name,
                 success=False,
-                error_message=str(e),
+                error_message=request_failure_summary(e),
                 search_time=elapsed
             )
     
@@ -671,7 +672,7 @@ class SerpAPISearchProvider(BaseSearchProvider):
             search = GoogleSearch(params)
             response = search.get_dict()
             
-            # 记录原始响应到日志
+            # 只记录结果数量，不记录供应商响应正文
             logger.debug(f"[SerpAPI] Raw response keys: {response.keys()}")
             
             # 解析结果
@@ -1141,9 +1142,8 @@ class BochaSearchProvider(BaseSearchProvider):
                     error_message=error_msg
                 )
             
-            # 记录原始响应到日志
+            # 只记录结果数量，不记录供应商响应正文
             logger.info(f"[Bocha] Search completed, query='{query}'")
-            logger.debug(f"[Bocha] Raw response: {data}")
             
             # 解析搜索结果
             results = []
@@ -1331,7 +1331,7 @@ class AnspireSearchProvider(BaseSearchProvider):
             
             if 'results' not in data:
                 error_msg = "响应中缺少 results 字段"
-                logger.error(f"[Anspire] Missing results field in response, raw response: {data}")
+                logger.error("[Anspire] Missing results field in response")
                 return SearchResponse(
                     query=query,
                     results=[],
@@ -1340,9 +1340,8 @@ class AnspireSearchProvider(BaseSearchProvider):
                     error_message=error_msg
                 )
             
-            # 记录原始响应到日志
+            # 只记录结果数量，不记录供应商响应正文
             logger.info(f"[Anspire] Search completed, query='{query}'")
-            logger.debug(f"[Anspire] Raw response: {data}")
             
             results = []
             value_list = data.get('results', [])
@@ -1711,8 +1710,8 @@ class BraveSearchProvider(BaseSearchProvider):
 
             # 检查HTTP状态码
             if response.status_code != 200:
-                error_msg = self._parse_error(response)
-                logger.warning(f"[Brave] Search failed: {error_msg}")
+                error_msg = f"HTTP {response.status_code}"
+                logger.warning("[Brave] Search failed: %s", error_msg)
                 return SearchResponse(
                     query=query,
                     results=[],
@@ -1725,8 +1724,8 @@ class BraveSearchProvider(BaseSearchProvider):
             try:
                 data = response.json()
             except ValueError as e:
-                error_msg = f"响应JSON解析失败: {str(e)}"
-                logger.error(f"[Brave] Response JSON parse failed: {str(e)}")
+                error_msg = f"响应JSON解析失败: {type(e).__name__}"
+                logger.error("[Brave] Response JSON parse failed (%s)", type(e).__name__)
                 return SearchResponse(
                     query=query,
                     results=[],
@@ -1736,7 +1735,6 @@ class BraveSearchProvider(BaseSearchProvider):
                 )
 
             logger.info(f"[Brave] Search completed, query='{query}'")
-            logger.debug(f"[Brave] Raw response: {data}")
 
             # 解析搜索结果
             results = []
@@ -1783,8 +1781,8 @@ class BraveSearchProvider(BaseSearchProvider):
                 error_message=error_msg
             )
         except requests.exceptions.RequestException as e:
-            error_msg = f"网络请求失败: {str(e)}"
-            logger.error(f"[Brave] Network request failed: {str(e)}")
+            error_msg = f"网络请求失败: {request_failure_summary(e)}"
+            logger.error("[Brave] Network request failed: %s", error_msg)
             return SearchResponse(
                 query=query,
                 results=[],
@@ -1793,8 +1791,8 @@ class BraveSearchProvider(BaseSearchProvider):
                 error_message=error_msg
             )
         except Exception as e:
-            error_msg = f"未知错误: {str(e)}"
-            logger.error(f"[Brave] Unexpected error: {str(e)}")
+            error_msg = f"未知错误: {request_failure_summary(e)}"
+            logger.error("[Brave] Unexpected error: %s", error_msg)
             return SearchResponse(
                 query=query,
                 results=[],
@@ -1802,21 +1800,6 @@ class BraveSearchProvider(BaseSearchProvider):
                 success=False,
                 error_message=error_msg
             )
-
-    def _parse_error(self, response) -> str:
-        """解析错误响应"""
-        try:
-            if response.headers.get('content-type', '').startswith('application/json'):
-                error_data = response.json()
-                # Brave API 返回的错误格式
-                if 'message' in error_data:
-                    return error_data['message']
-                if 'error' in error_data:
-                    return error_data['error']
-                return str(error_data)
-            return response.text[:200]
-        except Exception:
-            return f"HTTP {response.status_code}: {response.text[:200]}"
 
     @staticmethod
     def _extract_domain(url: str) -> str:

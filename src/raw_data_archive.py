@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Mapping
 from uuid import uuid4
 
+from src.sensitive_data import configured_secret_values, redact_sensitive_text
+
 from src.financial_data_model import SCHEMA_VERSION, StockIdentity, json_safe
 from src.financial_data_adapters import build_stock_data, read, string
 
@@ -64,13 +66,20 @@ def enabled():
     return os.environ.get("DSA_RAW_DATA_ARCHIVE", "").lower() == "true"
 
 
-def sanitize(value):
+def sanitize(value, *, _secrets=None):
+    if _secrets is None:
+        _secrets = configured_secret_values()
     if isinstance(value, Mapping):
-        return {k:sanitize(v) for k,v in value.items()
-                if isinstance(k,str) and not SENSITIVE.search(k)}
+        return {redact_sensitive_text(k, secrets=_secrets):sanitize(v, _secrets=_secrets)
+                for k,v in value.items() if isinstance(k,str) and not SENSITIVE.search(k)}
     if isinstance(value,(list,tuple)):
-        return [sanitize(v) for v in value]
-    return json_safe(value)
+        return [sanitize(v, _secrets=_secrets) for v in value]
+    if isinstance(value, str):
+        return redact_sensitive_text(value, secrets=_secrets)
+    plain = json_safe(value)
+    if isinstance(plain, (str, dict, list)):
+        return sanitize(plain, _secrets=_secrets)
+    return plain
 
 
 def project(obj, keys):
@@ -88,7 +97,8 @@ def csv_bytes(rows):
     out = io.StringIO(newline="")
     writer = csv.DictWriter(out, fieldnames=HISTORY_KEYS, lineterminator="\n")
     writer.writeheader()
-    writer.writerows(rows)
+    secrets = configured_secret_values()
+    writer.writerows(sanitize(row, _secrets=secrets) for row in rows)
     return out.getvalue().encode("utf-8")
 
 

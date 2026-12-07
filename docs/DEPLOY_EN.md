@@ -367,6 +367,18 @@ docker-compose -f ./docker/docker-compose.yml up -d
 - ⚠️ Scheduled timing may have few minutes delay
 - ⚠️ Cannot provide HTTP API
 
+### Public acceptance evidence on the development branch
+
+For Gate 3 runs on `feature/telegram-dashboard-v1`, the GitHub artifact contains
+only `public-run-evidence.json`: data-quality and provider-health aggregates,
+dashboard page counts, Telegram delivery status, and the same-run archive index
+count and SHA-256 when available. It excludes full reports and images, process logs,
+news text, and raw archives, and it does not prove phone receipt. Full outputs are
+still generated on the existing paths. The archive remains on the temporary runner;
+without a separately approved, lawful retention path, the batch may be unavailable
+for offline replay after the job ends. Acceptance on the development branch does
+not change repository visibility or the existing default-branch runs.
+
 ### Deployment Steps
 
 #### 1. Create GitHub Repository

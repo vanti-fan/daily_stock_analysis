@@ -13,10 +13,13 @@
 import logging
 import os
 import sys
+from copy import copy
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import List, Optional, Tuple
+
+from src.sensitive_data import configured_secret_values, redact_sensitive_text
 
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(pathname)s:%(lineno)d | %(message)s"
@@ -39,13 +42,15 @@ class RelativePathFormatter(logging.Formatter):
         self.relative_to = Path(relative_to) if relative_to else Path.cwd()
 
     def format(self, record):
+        record = copy(record)  # do not cache raw traceback or mutate another sink
         # 将绝对路径转为相对路径
         try:
             record.pathname = str(Path(record.pathname).relative_to(self.relative_to))
         except ValueError:
             # 如果无法转换为相对路径，保持原样
             pass
-        return super().format(record)
+        # Format exceptions before redaction; all three production sinks use this.
+        return redact_sensitive_text(super().format(record), secrets=configured_secret_values())
 
 
 

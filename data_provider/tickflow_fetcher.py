@@ -41,6 +41,8 @@ from .base import (
 from .realtime_types import RealtimeSource, UnifiedRealtimeQuote, safe_int
 
 
+from src.sensitive_data import request_failure_summary
+
 logger = logging.getLogger(__name__)
 
 _CN_MAIN_INDEX_QUOTES = (
@@ -142,7 +144,7 @@ class TickFlowFetcher(BaseFetcher):
             try:
                 client.close()
             except Exception as exc:
-                logger.debug("[TickFlowFetcher] close client failed: %s", exc)
+                logger.debug("[TickFlowFetcher] close client failed: %s", request_failure_summary(exc))
 
     def __del__(self) -> None:
         try:
@@ -194,7 +196,7 @@ class TickFlowFetcher(BaseFetcher):
                 as_dataframe=True,
             )
         except Exception as exc:
-            raise DataFetchError(f"TickFlow daily K-line request failed: {exc}") from exc
+            raise DataFetchError(f"TickFlow daily K-line request failed: {request_failure_summary(exc)}") from exc
 
         raw_df = self._prepare_daily_frame(
             df,
@@ -650,7 +652,7 @@ class TickFlowFetcher(BaseFetcher):
                         batch_count,
                     )
                     return cached_count
-                logger.warning("[TickFlowFetcher] batch daily K-line failed: %s", exc)
+                logger.warning("[TickFlowFetcher] batch daily K-line failed: %s", request_failure_summary(exc))
                 continue
 
             for symbol, df in self._iter_batch_frames(batch_result):
@@ -741,7 +743,7 @@ class TickFlowFetcher(BaseFetcher):
             try:
                 quotes = client.quotes.get(symbols=batch_symbols)
             except Exception as exc:
-                logger.warning("[TickFlowFetcher] batch realtime quote failed: %s", exc)
+                logger.warning("[TickFlowFetcher] batch realtime quote failed: %s", request_failure_summary(exc))
                 continue
             cached_count += self._store_quotes(quotes)
         return cached_count
@@ -793,7 +795,7 @@ class TickFlowFetcher(BaseFetcher):
             try:
                 quotes = client.quotes.get(symbols=[symbol])
             except Exception as exc:
-                logger.warning("[TickFlowFetcher] realtime quote failed for %s: %s", symbol, exc)
+                logger.warning("[TickFlowFetcher] realtime quote failed for %s: %s", symbol, request_failure_summary(exc))
                 return None
             self._store_quotes(quotes)
             quote = self._get_cached_quote(symbol, quote_ttl)
@@ -892,14 +894,14 @@ class TickFlowFetcher(BaseFetcher):
             name = self._extract_name(cached or {})
             if name:
                 return name
-        except Exception:
-            logger.debug("[TickFlowFetcher] quote name lookup failed for %s", symbol, exc_info=True)
+        except Exception as exc:
+            logger.debug("[TickFlowFetcher] quote name lookup failed for %s (%s)", symbol, request_failure_summary(exc))
 
         try:
             instrument = client.instruments.get(symbol)
             return self._extract_instrument_name(instrument)
-        except Exception:
-            logger.debug("[TickFlowFetcher] instrument lookup failed for %s", symbol, exc_info=True)
+        except Exception as exc:
+            logger.debug("[TickFlowFetcher] instrument lookup failed for %s (%s)", symbol, request_failure_summary(exc))
         return None
 
     @staticmethod
@@ -930,7 +932,7 @@ class TickFlowFetcher(BaseFetcher):
             if self._is_universe_permission_error(exc):
                 logger.info("[TickFlowFetcher] universe list is not available for current plan")
                 return pd.DataFrame(columns=["code", "name", "industry", "area", "market"])
-            logger.warning("[TickFlowFetcher] stock universe lookup failed: %s", exc)
+            logger.warning("[TickFlowFetcher] stock universe lookup failed: %s", request_failure_summary(exc))
             return pd.DataFrame(columns=["code", "name", "industry", "area", "market"])
 
         rows = []

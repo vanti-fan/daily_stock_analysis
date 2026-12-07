@@ -89,7 +89,7 @@ from datetime import date, datetime, timezone, timedelta
 
 from src.webui_frontend import prepare_webui_frontend_assets
 from src.config import get_config, Config
-from src.logging_config import setup_logging
+from src.logging_config import RelativePathFormatter, setup_logging
 from src.brokers.futu.portfolio import FutuPortfolioError
 from src.core.analysis_run_marker import (
     record_analysis_run_marker,
@@ -1825,10 +1825,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         try:
             _setup_bootstrap_logging(debug=args.debug)
         except Exception as exc:
+            fallback = logging.StreamHandler(sys.stderr)
+            fallback.setFormatter(RelativePathFormatter(
+                "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+            ))
             logging.basicConfig(
                 level=logging.DEBUG if getattr(args, "debug", False) else logging.INFO,
-                format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-                stream=sys.stderr,
+                handlers=[fallback],
+                force=True,
             )
             logger.warning("Bootstrap logging initialization failed, falling back to stderr: %s", exc)
 

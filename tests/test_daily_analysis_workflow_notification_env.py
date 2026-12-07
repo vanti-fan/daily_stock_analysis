@@ -22,12 +22,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = ROOT_DIR / ".github/workflows/00-daily-analysis.yml"
 NOTIFICATIONS_DOC_PATH = ROOT_DIR / "docs/notifications.md"
 
-P0_EXCLUDED_BEHAVIOR_SWITCHES = {
-    "MARKDOWN_TO_IMAGE_CHANNELS",
-    "MERGE_EMAIL_NOTIFICATION",
-}
-
-
 def _load_daily_analysis_env() -> dict[str, str]:
     workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
     steps = workflow["jobs"]["analyze"]["steps"]
@@ -79,11 +73,12 @@ def test_daily_analysis_feishu_status_accepts_webhook_or_app_bot_triad() -> None
         assert key in status_line
 
 
-def test_daily_analysis_keeps_deferred_behavior_switches_unmapped() -> None:
+def test_daily_analysis_limits_aggregation_switches_to_dashboard_development_ref() -> None:
     env = _load_daily_analysis_env()
 
-    for key in P0_EXCLUDED_BEHAVIOR_SWITCHES:
-        assert key not in env
+    for key in ("MARKDOWN_TO_IMAGE_CHANNELS", "MERGE_EMAIL_NOTIFICATION"):
+        assert "github.ref == 'refs/heads/feature/telegram-dashboard-v1'" in env[key]
+        assert "vars." not in env[key] and "secrets." not in env[key]
 
 
 def test_notification_actions_env_table_matches_generated_output() -> None:

@@ -33,6 +33,7 @@ from src.core.stock_execution_context import (
 )
 from src.data.stock_index_loader import get_index_stock_name
 from src.data.stock_mapping import STOCK_NAME_MAP, is_meaningful_stock_name, lookup_static_stock_name
+from src.sensitive_data import configured_secret_values, redact_sensitive_text
 from src.services.market_symbol_utils import is_suffix_market_symbol
 from src.services.run_diagnostics import record_provider_run, record_provider_run_started
 from src import intelligent_fallback as ifb
@@ -83,7 +84,7 @@ def summarize_exception(exc: Exception) -> Tuple[str, str]:
     root = unwrap_exception(exc)
     error_type = type(root).__name__
     message = str(exc).strip() or str(root).strip() or error_type
-    return error_type, " ".join(message.split())
+    return error_type, " ".join(redact_sensitive_text(message, secrets=configured_secret_values()).split())
 
 
 def normalize_stock_code(stock_code: str) -> str:

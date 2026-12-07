@@ -409,6 +409,15 @@ docker-compose -f ./docker/docker-compose.yml up -d
 - ⚠️ 定时可能有几分钟延迟
 - ⚠️ 无法提供 HTTP API
 
+### 开发分支的公开验收证据
+
+在 `feature/telegram-dashboard-v1` 的 Gate 3 运行中，GitHub Artifact 只包含
+`public-run-evidence.json`：数据质量与供应商健康汇总、仪表板页数、Telegram
+交付状态，以及可用时的同次运行归档索引数量和 SHA-256。不上传完整报告或图片、
+运行日志、新闻原文或原始归档，也不要把此文件当作 Telegram 手机实收证明。
+完整输出仍按现有路径生成；原始归档留在临时 Runner，若没有另行批准的合法留存路径，
+作业结束后可能无法取回同批数据做离线 Replay。公开仓库和默认分支的现有运行不因开发分支验收而变更。
+
 ### 部署步骤
 
 #### 1. 创建 GitHub 仓库

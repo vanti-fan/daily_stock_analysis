@@ -41,6 +41,8 @@ from src.core.trading_calendar import get_effective_trading_date
 import os
 from zoneinfo import ZoneInfo
 
+from src.sensitive_data import request_failure_summary
+
 logger = logging.getLogger(__name__)
 
 
@@ -399,7 +401,7 @@ class TushareFetcher(BaseFetcher):
             self._api = self._build_api_client(config.tushare_token)
             logger.info("Tushare API initialized successfully")
         except Exception as e:
-            logger.error(f"Tushare API initialization failed: {e}")
+            logger.error(f"Tushare API initialization failed: {request_failure_summary(e)}")
             self._api = None
 
     def _build_api_client(self, token: str) -> _TushareHttpClient:
@@ -871,7 +873,7 @@ class TushareFetcher(BaseFetcher):
             raise
         except Exception as e:
             if is_tushare_rate_limit_error(e):
-                logger.warning(f"Tushare quota may be exceeded: {e}")
+                logger.warning(f"Tushare quota may be exceeded: {request_failure_summary(e)}")
                 raise RateLimitError(f"Tushare 配额超限: {e}") from e
 
             raise DataFetchError(f"Tushare 获取数据失败: {e}") from e
@@ -975,7 +977,7 @@ class TushareFetcher(BaseFetcher):
         except TusharePermissionError:
             return None
         except Exception as e:
-            logger.warning(f"Tushare failed to fetch stock name for {stock_code}: {e}")
+            logger.warning(f"Tushare failed to fetch stock name for {stock_code}: {request_failure_summary(e)}")
         
         return None
     
@@ -1016,7 +1018,7 @@ class TushareFetcher(BaseFetcher):
         except TusharePermissionError:
             return None
         except Exception as e:
-            logger.warning(f"Tushare failed to fetch stock list: {e}")
+            logger.warning(f"Tushare failed to fetch stock list: {request_failure_summary(e)}")
 
         return None
     
@@ -1078,7 +1080,7 @@ class TushareFetcher(BaseFetcher):
                 )
         except Exception as e:
             # 仅记录调试日志，不报错，继续尝试降级
-            logger.debug(f"Tushare Pro realtime quote unavailable (possibly insufficient points): {e}")
+            logger.debug(f"Tushare Pro realtime quote unavailable (possibly insufficient points): {request_failure_summary(e)}")
 
         # 降级：尝试旧版接口
         try:
@@ -1125,7 +1127,7 @@ class TushareFetcher(BaseFetcher):
             )
 
         except Exception as e:
-            logger.warning(f"Tushare (legacy) failed to fetch realtime quote for {stock_code}: {e}")
+            logger.warning(f"Tushare (legacy) failed to fetch realtime quote for {stock_code}: {request_failure_summary(e)}")
             return None
 
     def get_main_indices(self, region: str = "cn") -> Optional[List[dict]]:
@@ -1210,7 +1212,7 @@ class TushareFetcher(BaseFetcher):
                 except TusharePermissionError:
                     return None
                 except Exception as e:
-                    logger.debug(f"Tushare failed to fetch index {name}: {e}")
+                    logger.debug(f"Tushare failed to fetch index {name}: {request_failure_summary(e)}")
                     continue
 
             if results:
@@ -1219,7 +1221,7 @@ class TushareFetcher(BaseFetcher):
                 logger.warning("[Tushare] No index quote data fetched")
 
         except Exception as e:
-            logger.error(f"[Tushare] Failed to fetch index quotes: {e}")
+            logger.error(f"[Tushare] Failed to fetch index quotes: {request_failure_summary(e)}")
 
         return None
 
@@ -1269,7 +1271,7 @@ class TushareFetcher(BaseFetcher):
                 except TusharePermissionError:
                     return None
                 except Exception as e:
-                    logger.error(f"[Tushare] ts.pro_api().rt_k failed to fetch realtime data: {e}")
+                    logger.error(f"[Tushare] ts.pro_api().rt_k failed to fetch realtime data: {request_failure_summary(e)}")
                     return None
             else:
 
@@ -1344,12 +1346,12 @@ class TushareFetcher(BaseFetcher):
                 except TusharePermissionError:
                     return None
                 except Exception as e:
-                    logger.error(f"[Tushare] ts.pro_api().daily failed to fetch data: {e}")
+                    logger.error(f"[Tushare] ts.pro_api().daily failed to fetch data: {request_failure_summary(e)}")
                     
 
             
         except Exception as e:
-            logger.error(f"[Tushare] Failed to fetch market stats: {e}")
+            logger.error(f"[Tushare] Failed to fetch market stats: {request_failure_summary(e)}")
 
         return None
     
@@ -1605,7 +1607,7 @@ class TushareFetcher(BaseFetcher):
             except TusharePermissionError:
                 return None
             except Exception as e:
-                logger.warning(f"[Tushare] Failed to fetch EastMoney industry sector rankings: {e}")
+                logger.warning(f"[Tushare] Failed to fetch EastMoney industry sector rankings: {request_failure_summary(e)}")
                 return None
         
         # 获取为空或者接口调用失败，返回 None
@@ -1709,7 +1711,7 @@ class TushareFetcher(BaseFetcher):
         except TusharePermissionError:
             return None
         except Exception as e:
-            logger.warning(f"[Tushare] Failed to fetch chip distribution for {stock_code}: {e}")
+            logger.warning(f"[Tushare] Failed to fetch chip distribution for {stock_code}: {request_failure_summary(e)}")
             return None
 
     def compute_cyq_metrics(self, df: pd.DataFrame, current_price: float) -> dict:

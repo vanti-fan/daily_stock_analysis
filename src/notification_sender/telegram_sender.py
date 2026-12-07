@@ -118,9 +118,7 @@ class TelegramSender:
                 )
 
         except Exception as e:
-            logger.error(f"Failed to send Telegram message: {e}")
-            import traceback
-            logger.debug(traceback.format_exc())
+            logger.error("Failed to send Telegram message (%s)", type(e).__name__)
             return False
 
     def _send_telegram_message(
@@ -154,12 +152,12 @@ class TelegramSender:
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
                 if attempt < max_retries:
                     delay = 2 ** attempt  # 2s, 4s
-                    logger.warning(f"Telegram request failed (attempt {attempt}/{max_retries}): {e}, "
-                                   f"retrying in {delay}s...")
+                    logger.warning("Telegram request failed (attempt %d/%d, %s); retry in %ds",
+                                   attempt, max_retries, type(e).__name__, delay)
                     time.sleep(delay)
                     continue
                 else:
-                    logger.error(f"Telegram request failed after {max_retries} attempts: {e}")
+                    logger.error("Telegram request failed after %d attempts (%s)", max_retries, type(e).__name__)
                     return False
 
             if response.status_code == 200:
@@ -169,7 +167,7 @@ class TelegramSender:
                     return True
                 else:
                     error_desc = result.get('description', 'unknown error')
-                    logger.error(f"Telegram returned error: {error_desc}")
+                    logger.error("Telegram returned ok=false")
 
                     # If Markdown parsing failed, fall back to plain text
                     if self._should_fallback_to_plain_text(error_desc=error_desc):
@@ -198,7 +196,6 @@ class TelegramSender:
                     if self._send_plain_text_fallback(api_url, payload, text, timeout_seconds=timeout_seconds):
                         return True
                 logger.error(f"Telegram request failed: HTTP {response.status_code}")
-                logger.error(f"Response body: {response.text}")
                 return False
 
         return False
@@ -251,7 +248,7 @@ class TelegramSender:
         try:
             response = requests.post(api_url, json=plain_payload, timeout=timeout_seconds or 10)
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-            logger.error(f"Telegram plain-text fallback failed: {e}")
+            logger.error("Telegram plain-text fallback failed (%s)", type(e).__name__)
             return False
 
         if response.status_code == 200:
@@ -259,7 +256,6 @@ class TelegramSender:
                 result = response.json()
             except ValueError:
                 logger.error("Telegram plain-text fallback failed: response is not valid JSON")
-                logger.error(f"Response body: {response.text}")
                 return False
 
             if result.get('ok'):
@@ -267,11 +263,9 @@ class TelegramSender:
                 return True
 
             logger.error("Telegram plain-text fallback failed: Telegram API returned ok=false")
-            logger.error(f"Response body: {response.text}")
             return False
 
         logger.error(f"Telegram plain-text fallback failed: HTTP {response.status_code}")
-        logger.error(f"Response body: {response.text}")
         return False
 
     def _send_telegram_chunked(
@@ -380,10 +374,10 @@ class TelegramSender:
             if response.status_code == 200 and response.json().get('ok'):
                 logger.info("Telegram image sent successfully")
                 return True
-            logger.error("Telegram image send failed: %s", response.text[:200])
+            logger.error("Telegram image send failed: HTTP %d", response.status_code)
             return False
         except Exception as e:
-            logger.error("Telegram image send exception: %s", e)
+            logger.error("Telegram image send exception (%s)", type(e).__name__)
             return False
 
     def _convert_to_telegram_markdown(self, text: str) -> str:

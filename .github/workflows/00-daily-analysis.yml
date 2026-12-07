@@ -57,13 +57,13 @@ jobs:
           python -c "import futu; print('✅ futu SDK import OK')"
       
       - name: 设置 Node.js 环境
-        if: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && vars.MARKDOWN_TO_IMAGE_CHANNELS != '' }}
+        if: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' }}
         uses: actions/setup-node@v6
         with:
           node-version: '24'
 
       - name: 安装图片渲染依赖
-        if: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && vars.MARKDOWN_TO_IMAGE_CHANNELS != '' }}
+        if: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' }}
         run: |
           echo "Checking operating system..."
           cat /etc/os-release
@@ -375,17 +375,17 @@ jobs:
           # ==========================================
           # 搜索服务
           # ==========================================
-          ANSPIRE_API_KEYS: ${{ secrets.ANSPIRE_API_KEYS }} 
+          ANSPIRE_API_KEYS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.ANSPIRE_API_KEYS) || '' }}
           ANSPIRE_LLM_MODEL: ${{ vars.ANSPIRE_LLM_MODEL || secrets.ANSPIRE_LLM_MODEL }}
           ANSPIRE_LLM_BASE_URL: ${{ vars.ANSPIRE_LLM_BASE_URL || secrets.ANSPIRE_LLM_BASE_URL }}
           ANSPIRE_LLM_ENABLED: ${{ vars.ANSPIRE_LLM_ENABLED || secrets.ANSPIRE_LLM_ENABLED }}
-          BOCHA_API_KEYS: ${{ secrets.BOCHA_API_KEYS }}
+          BOCHA_API_KEYS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.BOCHA_API_KEYS) || '' }}
           TAVILY_API_KEYS: ${{ secrets.TAVILY_API_KEYS }}
-          SERPAPI_API_KEYS: ${{ secrets.SERPAPI_API_KEYS }}
-          MINIMAX_API_KEYS: ${{ secrets.MINIMAX_API_KEYS }}
+          SERPAPI_API_KEYS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.SERPAPI_API_KEYS) || '' }}
+          MINIMAX_API_KEYS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.MINIMAX_API_KEYS) || '' }}
           BRAVE_API_KEYS: ${{ secrets.BRAVE_API_KEYS }}
-          SEARXNG_BASE_URLS: ${{ vars.SEARXNG_BASE_URLS || secrets.SEARXNG_BASE_URLS }}
-          SEARXNG_PUBLIC_INSTANCES_ENABLED: ${{ vars.SEARXNG_PUBLIC_INSTANCES_ENABLED || secrets.SEARXNG_PUBLIC_INSTANCES_ENABLED }}
+          SEARXNG_BASE_URLS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.SEARXNG_BASE_URLS || secrets.SEARXNG_BASE_URLS) || '' }}
+          SEARXNG_PUBLIC_INSTANCES_ENABLED: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.SEARXNG_PUBLIC_INSTANCES_ENABLED || secrets.SEARXNG_PUBLIC_INSTANCES_ENABLED) || '' }}
           SEARXNG_TIMEOUT_SECONDS: ${{ vars.SEARXNG_TIMEOUT_SECONDS || secrets.SEARXNG_TIMEOUT_SECONDS }}
           MX_APIKEY: ${{ secrets.MX_APIKEY }}
           MX_PRIORITY: ${{ vars.MX_PRIORITY || secrets.MX_PRIORITY }}
@@ -395,92 +395,94 @@ jobs:
           # ==========================================
           
           # 方式一：企业微信 Webhook
-          WECHAT_WEBHOOK_URL: ${{ secrets.WECHAT_WEBHOOK_URL }}
-          WECHAT_MSG_TYPE: ${{ vars.WECHAT_MSG_TYPE || secrets.WECHAT_MSG_TYPE || 'markdown' }}
+          WECHAT_WEBHOOK_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.WECHAT_WEBHOOK_URL) || '' }}
+          WECHAT_MSG_TYPE: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.WECHAT_MSG_TYPE || secrets.WECHAT_MSG_TYPE || 'markdown') || '' }}
           
           # 方式二：飞书 Webhook
-          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
-          FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
-          FEISHU_WEBHOOK_KEYWORD: ${{ vars.FEISHU_WEBHOOK_KEYWORD || secrets.FEISHU_WEBHOOK_KEYWORD }}
+          FEISHU_WEBHOOK_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.FEISHU_WEBHOOK_URL) || '' }}
+          FEISHU_WEBHOOK_SECRET: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.FEISHU_WEBHOOK_SECRET) || '' }}
+          FEISHU_WEBHOOK_KEYWORD: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.FEISHU_WEBHOOK_KEYWORD || secrets.FEISHU_WEBHOOK_KEYWORD) || '' }}
           # 钉钉 Webhook
-          DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
-          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+          DINGTALK_WEBHOOK_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.DINGTALK_WEBHOOK_URL) || '' }}
+          DINGTALK_SECRET: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.DINGTALK_SECRET) || '' }}
           # 方式三：Telegram
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}
 
+          # Historical option name: this selects the combined stock/market report, not email.
+          MERGE_EMAIL_NOTIFICATION: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'true' || 'false' }}
           # Telegram 图片推送配置 - Dashboard V0.2 (development only)
           DSA_RAW_DATA_ARCHIVE: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'true' || 'false' }}
           DSA_FINANCIAL_DASHBOARD: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && (vars.DSA_FINANCIAL_DASHBOARD || 'true') || 'false' }}
-          MARKDOWN_TO_IMAGE_CHANNELS: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && vars.MARKDOWN_TO_IMAGE_CHANNELS || '' }}
-          MD2IMG_ENGINE: ${{ vars.MD2IMG_ENGINE || 'playwright' }}
+          MARKDOWN_TO_IMAGE_CHANNELS: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'telegram' || '' }}
+          MD2IMG_ENGINE: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'playwright' || (vars.MD2IMG_ENGINE || 'playwright') }}
           MARKDOWN_TO_IMAGE_MAX_CHARS: ${{ vars.MARKDOWN_TO_IMAGE_MAX_CHARS || '15000' }}
           
           # 方式四：邮件
-          EMAIL_SENDER: ${{ vars.EMAIL_SENDER || secrets.EMAIL_SENDER }}
-          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
-          EMAIL_RECEIVERS: ${{ vars.EMAIL_RECEIVERS || secrets.EMAIL_RECEIVERS }}
-          EMAIL_SENDER_NAME: ${{ vars.EMAIL_SENDER_NAME || secrets.EMAIL_SENDER_NAME || 'daily_stock_analysis股票分析助手' }}
+          EMAIL_SENDER: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.EMAIL_SENDER || secrets.EMAIL_SENDER) || '' }}
+          EMAIL_PASSWORD: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.EMAIL_PASSWORD) || '' }}
+          EMAIL_RECEIVERS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.EMAIL_RECEIVERS || secrets.EMAIL_RECEIVERS) || '' }}
+          EMAIL_SENDER_NAME: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.EMAIL_SENDER_NAME || secrets.EMAIL_SENDER_NAME || 'daily_stock_analysis股票分析助手') || '' }}
           
           # 方式五：Pushover
-          PUSHOVER_USER_KEY: ${{ secrets.PUSHOVER_USER_KEY }}
-          PUSHOVER_API_TOKEN: ${{ secrets.PUSHOVER_API_TOKEN }}
+          PUSHOVER_USER_KEY: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.PUSHOVER_USER_KEY) || '' }}
+          PUSHOVER_API_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.PUSHOVER_API_TOKEN) || '' }}
 
           # 方式五扩展：ntfy
-          NTFY_URL: ${{ secrets.NTFY_URL }}
-          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          NTFY_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.NTFY_URL) || '' }}
+          NTFY_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.NTFY_TOKEN) || '' }}
 
           # 方式五扩展：Gotify
-          GOTIFY_URL: ${{ secrets.GOTIFY_URL }}
-          GOTIFY_TOKEN: ${{ secrets.GOTIFY_TOKEN }}
+          GOTIFY_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.GOTIFY_URL) || '' }}
+          GOTIFY_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.GOTIFY_TOKEN) || '' }}
           
           # 方式六：PushPlus ⬅️ 新增！
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-          PUSHPLUS_TOPIC: ${{ vars.PUSHPLUS_TOPIC || secrets.PUSHPLUS_TOPIC }}
+          PUSHPLUS_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.PUSHPLUS_TOKEN) || '' }}
+          PUSHPLUS_TOPIC: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.PUSHPLUS_TOPIC || secrets.PUSHPLUS_TOPIC) || '' }}
           
           # 方式七：自定义 Webhook（钉钉、Bark、自建服务等）
-          CUSTOM_WEBHOOK_URLS: ${{ secrets.CUSTOM_WEBHOOK_URLS }}
-          CUSTOM_WEBHOOK_BEARER_TOKEN: ${{ secrets.CUSTOM_WEBHOOK_BEARER_TOKEN }}
-          CUSTOM_WEBHOOK_BODY_TEMPLATE: ${{ vars.CUSTOM_WEBHOOK_BODY_TEMPLATE || secrets.CUSTOM_WEBHOOK_BODY_TEMPLATE }}
+          CUSTOM_WEBHOOK_URLS: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.CUSTOM_WEBHOOK_URLS) || '' }}
+          CUSTOM_WEBHOOK_BEARER_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.CUSTOM_WEBHOOK_BEARER_TOKEN) || '' }}
+          CUSTOM_WEBHOOK_BODY_TEMPLATE: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.CUSTOM_WEBHOOK_BODY_TEMPLATE || secrets.CUSTOM_WEBHOOK_BODY_TEMPLATE) || '' }}
           WEBHOOK_VERIFY_SSL: ${{ vars.WEBHOOK_VERIFY_SSL || secrets.WEBHOOK_VERIFY_SSL || 'true' }}
           
           # 方式八：Discord
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_MAIN_CHANNEL_ID: ${{ secrets.DISCORD_MAIN_CHANNEL_ID }}
+          DISCORD_WEBHOOK_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.DISCORD_WEBHOOK_URL) || '' }}
+          DISCORD_BOT_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.DISCORD_BOT_TOKEN) || '' }}
+          DISCORD_MAIN_CHANNEL_ID: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.DISCORD_MAIN_CHANNEL_ID) || '' }}
           
           # 方式九：飞书云文档
-          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
-          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-          FEISHU_FOLDER_TOKEN: ${{ secrets.FEISHU_FOLDER_TOKEN }}
-          FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
-          FEISHU_RECEIVE_ID_TYPE: ${{ vars.FEISHU_RECEIVE_ID_TYPE || secrets.FEISHU_RECEIVE_ID_TYPE }}
-          FEISHU_DOMAIN: ${{ vars.FEISHU_DOMAIN || secrets.FEISHU_DOMAIN }}
-          FEISHU_SEND_AS_FILE: ${{ vars.FEISHU_SEND_AS_FILE || secrets.FEISHU_SEND_AS_FILE }}
+          FEISHU_APP_ID: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.FEISHU_APP_ID) || '' }}
+          FEISHU_APP_SECRET: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.FEISHU_APP_SECRET) || '' }}
+          FEISHU_FOLDER_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.FEISHU_FOLDER_TOKEN) || '' }}
+          FEISHU_CHAT_ID: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID) || '' }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.FEISHU_RECEIVE_ID_TYPE || secrets.FEISHU_RECEIVE_ID_TYPE) || '' }}
+          FEISHU_DOMAIN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.FEISHU_DOMAIN || secrets.FEISHU_DOMAIN) || '' }}
+          FEISHU_SEND_AS_FILE: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (vars.FEISHU_SEND_AS_FILE || secrets.FEISHU_SEND_AS_FILE) || '' }}
 
           # 方式十：AstrBot
-          ASTRBOT_URL: ${{ secrets.ASTRBOT_URL }}
-          ASTRBOT_TOKEN: ${{ secrets.ASTRBOT_TOKEN }}
+          ASTRBOT_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.ASTRBOT_URL) || '' }}
+          ASTRBOT_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.ASTRBOT_TOKEN) || '' }}
 
           # 方式十一：Server酱3
-          SERVERCHAN3_SENDKEY: ${{ secrets.SERVERCHAN3_SENDKEY }}
+          SERVERCHAN3_SENDKEY: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.SERVERCHAN3_SENDKEY) || '' }}
 
           # 方式十二：Slack
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
+          SLACK_WEBHOOK_URL: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.SLACK_WEBHOOK_URL) || '' }}
+          SLACK_BOT_TOKEN: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.SLACK_BOT_TOKEN) || '' }}
+          SLACK_CHANNEL_ID: ${{ github.ref != 'refs/heads/feature/telegram-dashboard-v1' && (secrets.SLACK_CHANNEL_ID) || '' }}
 
           # 通知路由策略（留空时保持全部已配置渠道）
-          NOTIFICATION_REPORT_CHANNELS: ${{ vars.NOTIFICATION_REPORT_CHANNELS || secrets.NOTIFICATION_REPORT_CHANNELS }}
-          NOTIFICATION_ALERT_CHANNELS: ${{ vars.NOTIFICATION_ALERT_CHANNELS || secrets.NOTIFICATION_ALERT_CHANNELS }}
-          NOTIFICATION_SYSTEM_ERROR_CHANNELS: ${{ vars.NOTIFICATION_SYSTEM_ERROR_CHANNELS || secrets.NOTIFICATION_SYSTEM_ERROR_CHANNELS }}
+          NOTIFICATION_REPORT_CHANNELS: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'telegram' || (vars.NOTIFICATION_REPORT_CHANNELS || secrets.NOTIFICATION_REPORT_CHANNELS) }}
+          NOTIFICATION_ALERT_CHANNELS: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'telegram' || (vars.NOTIFICATION_ALERT_CHANNELS || secrets.NOTIFICATION_ALERT_CHANNELS) }}
+          NOTIFICATION_SYSTEM_ERROR_CHANNELS: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'telegram' || (vars.NOTIFICATION_SYSTEM_ERROR_CHANNELS || secrets.NOTIFICATION_SYSTEM_ERROR_CHANNELS) }}
           NOTIFICATION_DEDUP_TTL_SECONDS: ${{ vars.NOTIFICATION_DEDUP_TTL_SECONDS || secrets.NOTIFICATION_DEDUP_TTL_SECONDS || '0' }}
           NOTIFICATION_COOLDOWN_SECONDS: ${{ vars.NOTIFICATION_COOLDOWN_SECONDS || secrets.NOTIFICATION_COOLDOWN_SECONDS || '0' }}
           NOTIFICATION_QUIET_HOURS: ${{ vars.NOTIFICATION_QUIET_HOURS || secrets.NOTIFICATION_QUIET_HOURS }}
           NOTIFICATION_TIMEZONE: ${{ vars.NOTIFICATION_TIMEZONE || secrets.NOTIFICATION_TIMEZONE }}
           NOTIFICATION_MIN_SEVERITY: ${{ vars.NOTIFICATION_MIN_SEVERITY || secrets.NOTIFICATION_MIN_SEVERITY }}
-          NOTIFICATION_DAILY_DIGEST_ENABLED: ${{ vars.NOTIFICATION_DAILY_DIGEST_ENABLED || secrets.NOTIFICATION_DAILY_DIGEST_ENABLED || 'false' }}
+          NOTIFICATION_DAILY_DIGEST_ENABLED: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'false' || (vars.NOTIFICATION_DAILY_DIGEST_ENABLED || secrets.NOTIFICATION_DAILY_DIGEST_ENABLED || 'false') }}
 
           # ==========================================
           # 自选股配置
@@ -496,7 +498,7 @@ jobs:
           REPORT_TYPE: ${{ vars.REPORT_TYPE || secrets.REPORT_TYPE || 'simple' }}
           REPORT_LANGUAGE: ${{ vars.REPORT_LANGUAGE || secrets.REPORT_LANGUAGE || '' }}
           REPORT_SHOW_LLM_MODEL: ${{ vars.REPORT_SHOW_LLM_MODEL || secrets.REPORT_SHOW_LLM_MODEL || 'true' }}
-          SINGLE_STOCK_NOTIFY: ${{ vars.SINGLE_STOCK_NOTIFY || secrets.SINGLE_STOCK_NOTIFY || 'false' }}
+          SINGLE_STOCK_NOTIFY: ${{ github.ref == 'refs/heads/feature/telegram-dashboard-v1' && 'false' || (vars.SINGLE_STOCK_NOTIFY || secrets.SINGLE_STOCK_NOTIFY || 'false') }}
           MARKET_REVIEW_ENABLED: ${{ vars.MARKET_REVIEW_ENABLED || secrets.MARKET_REVIEW_ENABLED || 'true' }}
           ANALYSIS_DELAY: ${{ vars.ANALYSIS_DELAY || secrets.ANALYSIS_DELAY || '0' }}
           TRADING_DAY_CHECK_ENABLED: ${{ vars.TRADING_DAY_CHECK_ENABLED || secrets.TRADING_DAY_CHECK_ENABLED || 'true' }}
@@ -515,6 +517,8 @@ jobs:
           REALTIME_SOURCE_PRIORITY: ${{ vars.REALTIME_SOURCE_PRIORITY }}
           
         run: |
+          set -o pipefail
+          umask 077
           # 解析自选股配置：
           # 1. Repository/Environment secrets 或 Repository variables（STOCK_LIST_CONFIG）
           # 2. 同名 Environment variables 注入的 runner 环境变量（STOCK_LIST）
@@ -525,6 +529,14 @@ jobs:
             export STOCK_LIST="600519"
           fi
 
+          # Fail before analysis if the development Telegram configuration is absent.
+          # Reuse the configured bot/chat/thread; never print their values.
+          if [ "${GITHUB_REF:-}" = "refs/heads/feature/telegram-dashboard-v1" ] &&
+             { [ -z "${TELEGRAM_BOT_TOKEN//[[:space:]]/}" ] || [ -z "${TELEGRAM_CHAT_ID//[[:space:]]/}" ]; }; then
+            echo "Development run blocked: existing Telegram bot or chat is not configured."
+            exit 1
+          fi
+
           # 处理 LITELLM YAML 配置文件
           if [ -n "$LITELLM_CONFIG_YAML" ] && [ -n "$LITELLM_CONFIG" ]; then
             echo "📝 使用 GitHub Actions Secrets/Variables 中的 LITELLM_CONFIG_YAML 配置"
@@ -532,7 +544,7 @@ jobs:
             mkdir -p "$(dirname "$LITELLM_CONFIG")"
             # 写入配置文件（覆盖已有文件）
             echo "$LITELLM_CONFIG_YAML" > "$LITELLM_CONFIG"
-            echo "✅ LITELLM 配置文件已写入: $LITELLM_CONFIG"
+            echo "✅ LITELLM 配置文件已写入"
           fi
 
           # 判断运行模式
@@ -616,33 +628,61 @@ jobs:
             echo "⚡ 已启用强制运行模式（跳过交易日检查）"
           fi
 
-          # 执行分析
+          # Also sanitize direct stdout/stderr (e.g. SDK output before Python logging).
+          # Keep the analysis exit status through the pipe.
+          run_analysis() {
+            python -u main.py "$@" 2>&1 | python -u -c '
+          import sys
+          from src.sensitive_data import configured_secret_values, redact_sensitive_text
+          secrets = configured_secret_values()
+          for line in sys.stdin:
+              sys.stdout.write(redact_sensitive_text(line, secrets=secrets))
+          '
+          }
+
           if [ "$MODE" = "market-only" ]; then
-            python main.py --market-review $FORCE_RUN_ARG
+            run_analysis --market-review $FORCE_RUN_ARG
           elif [ "$MODE" = "stocks-only" ]; then
-            python main.py --no-market-review $FORCE_RUN_ARG
+            run_analysis --no-market-review $FORCE_RUN_ARG
           else
-            python main.py $FORCE_RUN_ARG
+            run_analysis $FORCE_RUN_ARG
           fi
       
       - name: Verify raw data archive
         if: always() && github.ref == 'refs/heads/feature/telegram-dashboard-v1'
         run: |
-          python -c "from src.raw_data_archive import archive_root, write_index; print('Verified archive bundles:', write_index(archive_root()))"
+          python - <<'PYTHON'
+          try:
+              from src.raw_data_archive import archive_root, write_index
+              count = write_index(archive_root())
+          except Exception:
+              raise SystemExit("Archive verification failed; no raw diagnostics published.") from None
+          print("Verified archive bundles:", count)
+          PYTHON
 
       - name: Generate provider health report
         if: always() && github.ref == 'refs/heads/feature/telegram-dashboard-v1'
         run: |
-          python -m src.provider_health_monitor --journal "reports/provider-health-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.jsonl" --output reports/provider-health.json --quality-root reports
+          if ! python -m src.provider_health_monitor \
+              --journal "reports/provider-health-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.jsonl" \
+              --output reports/provider-health.json --quality-root reports >/dev/null 2>&1; then
+            echo "Provider health summary failed; no raw diagnostics published."
+            exit 1
+          fi
 
-      - name: 上传分析报告
+      - name: Stage allowlisted public evidence
+        id: stage_public_evidence
+        if: ${{ !cancelled() }}
+        run: |
+          python -m scripts.stage_public_artifact --reports-dir reports --output-dir "$RUNNER_TEMP/dsa-public-artifact"
+
+      - name: 上传公开验收证据
         uses: actions/upload-artifact@v6
-        if: always()
+        if: ${{ !cancelled() && steps.stage_public_evidence.outcome == 'success' }}
         with:
           name: analysis-reports-${{ github.run_number }}
-          path: |
-            reports/
-            logs/
+          path: ${{ runner.temp }}/dsa-public-artifact/public-run-evidence.json
+          if-no-files-found: error
           retention-days: 30
       
       - name: 显示运行结果
@@ -653,13 +693,7 @@ jobs:
           echo "📊 分析完成"
           echo "=========================================="
           if [ -d "reports" ] && [ "$(ls -A reports 2>/dev/null)" ]; then
-            echo "生成的报告:"
-            ls -la reports/
+            echo "已生成报告；仅通过公开证据白名单发布。"
           else
             echo "⚠️ 未生成报告文件"
-          fi
-          echo ""
-          if [ -f "logs/stock_analysis_$(date +%Y%m%d).log" ]; then
-            echo "📜 最近日志（最后 30 行）:"
-            tail -30 logs/stock_analysis_*.log 2>/dev/null || echo "无日志"
           fi

@@ -62,47 +62,47 @@ Telegram 文本消息遇到 HTTP 429 时，优先按 [Bot API 的 `parameters.re
 
 | Key | Tier | Channel / feature | Actions source | Default |
 | --- | --- | --- | --- | --- |
-| `WECHAT_WEBHOOK_URL` | minimal | wechat | Secret | - |
-| `WECHAT_MSG_TYPE` | advanced | wechat | Variable or Secret | `markdown` |
-| `FEISHU_WEBHOOK_URL` | minimal | feishu | Secret | - |
-| `FEISHU_WEBHOOK_SECRET` | advanced | feishu | Secret | - |
-| `FEISHU_WEBHOOK_KEYWORD` | advanced | feishu | Variable or Secret | - |
-| `DINGTALK_WEBHOOK_URL` | minimal | dingtalk | Secret | - |
-| `DINGTALK_SECRET` | advanced | dingtalk | Secret | - |
+| `WECHAT_WEBHOOK_URL` | minimal | wechat | Secret | empty |
+| `WECHAT_MSG_TYPE` | advanced | wechat | Variable or Secret | empty |
+| `FEISHU_WEBHOOK_URL` | minimal | feishu | Secret | empty |
+| `FEISHU_WEBHOOK_SECRET` | advanced | feishu | Secret | empty |
+| `FEISHU_WEBHOOK_KEYWORD` | advanced | feishu | Variable or Secret | empty |
+| `DINGTALK_WEBHOOK_URL` | minimal | dingtalk | Secret | empty |
+| `DINGTALK_SECRET` | advanced | dingtalk | Secret | empty |
 | `TELEGRAM_BOT_TOKEN` | minimal | telegram | Secret | - |
 | `TELEGRAM_CHAT_ID` | minimal | telegram | Secret | - |
 | `TELEGRAM_MESSAGE_THREAD_ID` | advanced | telegram | Secret | - |
-| `EMAIL_SENDER` | minimal | email | Variable or Secret | - |
-| `EMAIL_PASSWORD` | minimal | email | Secret | - |
-| `EMAIL_RECEIVERS` | advanced | email | Variable or Secret | - |
-| `EMAIL_SENDER_NAME` | advanced | email | Variable or Secret | `daily_stock_analysis股票分析助手` |
-| `PUSHOVER_USER_KEY` | minimal | pushover | Secret | - |
-| `PUSHOVER_API_TOKEN` | minimal | pushover | Secret | - |
-| `NTFY_URL` | minimal | ntfy | Secret | - |
-| `NTFY_TOKEN` | advanced | ntfy | Secret | - |
-| `GOTIFY_URL` | minimal | gotify | Secret | - |
-| `GOTIFY_TOKEN` | minimal | gotify | Secret | - |
-| `PUSHPLUS_TOKEN` | minimal | pushplus | Secret | - |
-| `PUSHPLUS_TOPIC` | advanced | pushplus | Variable or Secret | - |
-| `CUSTOM_WEBHOOK_URLS` | minimal | custom | Secret | - |
-| `CUSTOM_WEBHOOK_BEARER_TOKEN` | advanced | custom | Secret | - |
-| `CUSTOM_WEBHOOK_BODY_TEMPLATE` | advanced | custom | Variable or Secret | - |
+| `EMAIL_SENDER` | minimal | email | Variable or Secret | empty |
+| `EMAIL_PASSWORD` | minimal | email | Secret | empty |
+| `EMAIL_RECEIVERS` | advanced | email | Variable or Secret | empty |
+| `EMAIL_SENDER_NAME` | advanced | email | Variable or Secret | empty |
+| `PUSHOVER_USER_KEY` | minimal | pushover | Secret | empty |
+| `PUSHOVER_API_TOKEN` | minimal | pushover | Secret | empty |
+| `NTFY_URL` | minimal | ntfy | Secret | empty |
+| `NTFY_TOKEN` | advanced | ntfy | Secret | empty |
+| `GOTIFY_URL` | minimal | gotify | Secret | empty |
+| `GOTIFY_TOKEN` | minimal | gotify | Secret | empty |
+| `PUSHPLUS_TOKEN` | minimal | pushplus | Secret | empty |
+| `PUSHPLUS_TOPIC` | advanced | pushplus | Variable or Secret | empty |
+| `CUSTOM_WEBHOOK_URLS` | minimal | custom | Secret | empty |
+| `CUSTOM_WEBHOOK_BEARER_TOKEN` | advanced | custom | Secret | empty |
+| `CUSTOM_WEBHOOK_BODY_TEMPLATE` | advanced | custom | Variable or Secret | empty |
 | `WEBHOOK_VERIFY_SSL` | advanced | ntfy, gotify, custom, astrbot | Variable or Secret | `true` |
-| `DISCORD_WEBHOOK_URL` | minimal | discord | Secret | - |
-| `DISCORD_BOT_TOKEN` | minimal | discord | Secret | - |
-| `DISCORD_MAIN_CHANNEL_ID` | minimal | discord | Secret | - |
-| `FEISHU_APP_ID` | minimal | feishu | Secret | - |
-| `FEISHU_APP_SECRET` | minimal | feishu | Secret | - |
-| `FEISHU_CHAT_ID` | minimal | feishu | Variable or Secret | - |
-| `FEISHU_RECEIVE_ID_TYPE` | advanced | feishu | Variable or Secret | - |
-| `FEISHU_DOMAIN` | advanced | feishu | Variable or Secret | - |
-| `FEISHU_SEND_AS_FILE` | advanced | feishu | Variable or Secret | - |
-| `ASTRBOT_URL` | minimal | astrbot | Secret | - |
-| `ASTRBOT_TOKEN` | advanced | astrbot | Secret | - |
-| `SERVERCHAN3_SENDKEY` | minimal | serverchan3 | Secret | - |
-| `SLACK_WEBHOOK_URL` | minimal | slack | Secret | - |
-| `SLACK_BOT_TOKEN` | minimal | slack | Secret | - |
-| `SLACK_CHANNEL_ID` | minimal | slack | Secret | - |
+| `DISCORD_WEBHOOK_URL` | minimal | discord | Secret | empty |
+| `DISCORD_BOT_TOKEN` | minimal | discord | Secret | empty |
+| `DISCORD_MAIN_CHANNEL_ID` | minimal | discord | Secret | empty |
+| `FEISHU_APP_ID` | minimal | feishu | Secret | empty |
+| `FEISHU_APP_SECRET` | minimal | feishu | Secret | empty |
+| `FEISHU_CHAT_ID` | minimal | feishu | Variable or Secret | empty |
+| `FEISHU_RECEIVE_ID_TYPE` | advanced | feishu | Variable or Secret | empty |
+| `FEISHU_DOMAIN` | advanced | feishu | Variable or Secret | empty |
+| `FEISHU_SEND_AS_FILE` | advanced | feishu | Variable or Secret | empty |
+| `ASTRBOT_URL` | minimal | astrbot | Secret | empty |
+| `ASTRBOT_TOKEN` | advanced | astrbot | Secret | empty |
+| `SERVERCHAN3_SENDKEY` | minimal | serverchan3 | Secret | empty |
+| `SLACK_WEBHOOK_URL` | minimal | slack | Secret | empty |
+| `SLACK_BOT_TOKEN` | minimal | slack | Secret | empty |
+| `SLACK_CHANNEL_ID` | minimal | slack | Secret | empty |
 | `NOTIFICATION_REPORT_CHANNELS` | advanced | routing | Variable or Secret | - |
 | `NOTIFICATION_ALERT_CHANNELS` | advanced | routing | Variable or Secret | - |
 | `NOTIFICATION_SYSTEM_ERROR_CHANNELS` | advanced | routing | Variable or Secret | - |
@@ -115,7 +115,7 @@ Telegram 文本消息遇到 HTTP 429 时，优先按 [Bot API 的 `parameters.re
 
 <!-- notification-actions-env-table:end -->
 
-默认 workflow 仍不映射 `MARKDOWN_TO_IMAGE_CHANNELS` 与 `MERGE_EMAIL_NOTIFICATION`。它们是发送形态或聚合行为开关，不是渠道凭证；在 Actions 中自动开始读取同名 Secret/Variable 会引入额外行为变化。
+`00-daily-analysis.yml` 中只有 `feature/telegram-dashboard-v1` 开发分支启用聚合与 Telegram 转图，不读取同名共享 Secret / Variable，也不改变其他分支的通知行为。
 
 ## 图片报告分享模板
 
@@ -126,7 +126,7 @@ Telegram 文本消息遇到 HTTP 429 时，优先按 [Bot API 的 `parameters.re
 - 结构化字段、缺失值行为、个股/大盘映射和本地预览示例见 [分享图片模板与数据填充](share-images.md)。
 - `wkhtmltoimage`、`markdown-to-file` 与 `playwright` 使用同一份海报 HTML；现有 `MD2IMG_ENGINE`、`MARKDOWN_TO_IMAGE_MAX_CHARS` 和转换失败后回退文本的行为不变。Playwright 模式需先安装 Web 依赖并执行 `npx playwright install chromium`。
 - 模板按正文长度生成长图，不会为适配固定画幅而截断报告。内容超过 `MARKDOWN_TO_IMAGE_MAX_CHARS` 时仍跳过转图。
-- GitHub Actions 默认仍不映射 `MARKDOWN_TO_IMAGE_CHANNELS`；如需在 fork 的工作流中启用，应显式补充环境变量映射并安装所选转图工具。
+- GitHub Actions 仅在 `feature/telegram-dashboard-v1` 分支映射 `MARKDOWN_TO_IMAGE_CHANNELS=telegram` 并安装 Playwright / Chromium。
 
 ## CLI 诊断
 
@@ -324,7 +324,7 @@ Docker 场景可通过 `--env-file .env` / Compose `env_file` 注入通知相关
 
 默认 `00-daily-analysis.yml` 只读取表格中显式映射的 Secret / Variable。新增 repository Secret 或 Variable 后，只有变量名已经出现在 workflow `env:` 中才会进入运行进程；`STOCK_GROUP_N` / `EMAIL_GROUP_N` 这类任意编号变量不会自动导入。
 
-Secret 适合 token、password、webhook URL 等敏感项；Variable 适合 `WECHAT_MSG_TYPE`、`EMAIL_SENDER_NAME`、路由、降噪窗口和时区这类非敏感行为配置。`MARKDOWN_TO_IMAGE_CHANNELS` 与 `MERGE_EMAIL_NOTIFICATION` 默认不映射，如需在自己的 fork 中使用，应显式修改 workflow 并补充对应测试。
+Secret 适合 token、password、webhook URL 等敏感项；Variable 适合 `WECHAT_MSG_TYPE`、`EMAIL_SENDER_NAME`、路由、降噪窗口和时区这类非敏感行为配置。`feature/telegram-dashboard-v1` 分支固定 `MARKDOWN_TO_IMAGE_CHANNELS=telegram`、`MERGE_EMAIL_NOTIFICATION=true` 与 `SINGLE_STOCK_NOTIFY=false`，沿用现有 Telegram Bot、Chat ID 和可选主题。普通报告、告警与系统错误只走 Telegram，并且不注入其他通知渠道或飞书独立文档凭据。历史变量名里的 EMAIL 不会开启邮件渠道。
 
 ## Desktop
 
